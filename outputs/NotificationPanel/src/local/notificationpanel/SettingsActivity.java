@@ -94,6 +94,8 @@ public final class SettingsActivity extends Activity {
         section("Приложение");
         accessValue=link("Доступ к уведомлениям",hasAccess()?"Разрешён":"Разрешить",()->startActivity(new Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)));
         link("Виджет на рабочий стол","",()->{android.appwidget.AppWidgetManager wm=android.appwidget.AppWidgetManager.getInstance(this);if(wm.isRequestPinAppWidgetSupported())wm.requestPinAppWidget(new ComponentName(this,PanelWidget.class),null,null);else Toast.makeText(this,"Удерживайте рабочий стол → Виджеты → Шторка",Toast.LENGTH_LONG).show();});
+        toggle("Прозрачный фон виджета",prefs.getBoolean(PanelWidget.TRANSLUCENT_BACKGROUND,false),
+                on->prefs.edit().putBoolean(PanelWidget.TRANSLUCENT_BACKGROUND,on).apply());
         link("Обновления","",()->startActivity(new Intent(this,UpdateActivity.class)));
     }
     private void choices(String key,int[] values,String[] labels,int fallback){section("");int selected=prefs.getInt(key,fallback);

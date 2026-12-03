@@ -12,7 +12,7 @@ import android.view.View;
 import java.util.*;
 
 public final class PanelWidget extends AppWidgetProvider {
-    static final String GROUP="widget_group";
+    static final String GROUP="widget_group", TRANSLUCENT_BACKGROUND="widget_translucent_background";
     private static final class Entry implements Grouping.Entry {
         final Context c;final StatusBarNotification s;
         Entry(Context c,StatusBarNotification s){this.c=c;this.s=s;}
@@ -36,6 +36,8 @@ public final class PanelWidget extends AppWidgetProvider {
     }
     static RemoteViews views(Context c){
         RemoteViews v=new RemoteViews(c.getPackageName(),R.layout.panel_widget);
+        boolean translucent=c.getSharedPreferences("panel_settings",0).getBoolean(TRANSLUCENT_BACKGROUND,false);
+        v.setInt(R.id.widget_background,"setBackgroundResource",translucent?R.drawable.widget_background_translucent:R.drawable.widget_background);
         v.setOnClickPendingIntent(R.id.widget_open,open(c,null));v.setOnClickPendingIntent(R.id.widget_footer,open(c,null));v.removeAllViews(R.id.widget_rows);
         if(Build.VERSION.SDK_INT>=31){
             v.setRemoteAdapter(R.id.widget_list,new RemoteViews.RemoteCollectionItems.Builder().setViewTypeCount(1).build());
