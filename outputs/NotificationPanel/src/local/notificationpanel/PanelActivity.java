@@ -17,6 +17,8 @@ public class PanelActivity extends Activity {
     private static final int BG=PanelColors.BACKGROUND, CARD=PanelColors.SURFACE, TEXT=PanelColors.TEXT, MUTED=PanelColors.MUTED, BLUE=PanelColors.ACCENT;
     private SharedPreferences prefs;
     private LinearLayout root, list;
+    private FrameLayout panelHost;
+    private int glassTint=PanelGlass.DEFAULT_TINT;
     private ScrollView scroll;
     private ListView groupList;
     private final GroupAdapter groupAdapter=new GroupAdapter();
@@ -61,12 +63,36 @@ public class PanelActivity extends Activity {
             else {top=insets.getSystemWindowInsetTop();bottom=insets.getSystemWindowInsetBottom();}
             v.setPadding(dp(18),top+dp(8),dp(18),bottom); return insets;
         });
-        setContentView(root); root.requestApplyInsets();
-        backdrop=new PanelBackdrop(this,root);backdrop.attach();
+        panelHost=new FrameLayout(this);
+        panelHost.addView(root,new FrameLayout.LayoutParams(-1,-1));
+        panelHost.setOnClickListener(v->finish());
+        panelHost.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        backdrop=new PanelBackdrop(this,root);
+        applyPlacement(getResources().getConfiguration());
+        setContentView(panelHost);root.requestApplyInsets();backdrop.attach();
     }
     @Override protected void onDestroy(){if(backdrop!=null)backdrop.detach();super.onDestroy();}
     @Override protected void onNewIntent(Intent intent){super.onNewIntent(intent);setIntent(intent);requestedGroup=intent.getStringExtra(PanelWidget.GROUP);demo=false;if(visible)render();}
-    @Override public void onResume(){super.onResume();visible=true;readingOrder.clear();NotificationBridge.watch(observer);SpletaSource.sync(true,null);render();music.start();weather.resume();handler.post(tick);if(prefs.getBoolean("edge_pending",false)&&Settings.canDrawOverlays(this))handler.post(this::enableEdge);}
+    private void applyPlacement(android.content.res.Configuration config){
+        int mode=PanelPlacement.effective(prefs.getInt(PanelPlacement.SETTING,PanelPlacement.CENTER),
+                config.smallestScreenWidthDp,config.screenWidthDp);
+        boolean compact=mode!=PanelPlacement.FULL;
+        int width=compact?dp(PanelPlacement.COMPACT_WIDTH_DP):-1;
+        int gravity=mode==PanelPlacement.LEFT?Gravity.LEFT:mode==PanelPlacement.RIGHT?Gravity.RIGHT:Gravity.CENTER_HORIZONTAL;
+        FrameLayout.LayoutParams lp=(FrameLayout.LayoutParams)root.getLayoutParams();
+        if(lp.width!=width||lp.gravity!=gravity){lp.width=width;lp.gravity=gravity;root.setLayoutParams(lp);}
+        panelHost.setClickable(compact);
+        root.setClickable(compact); // Consume taps inside the panel, including empty space.
+        root.setImportantForAccessibility(compact?View.IMPORTANT_FOR_ACCESSIBILITY_NO:View.IMPORTANT_FOR_ACCESSIBILITY_AUTO);
+        int tint=PanelGlass.tint(prefs.getInt(PanelGlass.TINT,PanelGlass.DEFAULT_TINT));
+        if(tint!=glassTint){
+            glassTint=tint;groupAdapter.cache.clear();renderMode=-1;
+            if(music!=null)music.setBackground(PanelGlass.card(glassTint,dp(16),dp(1)));
+        }
+        backdrop.setAppearance(compact,glassTint,PanelGlass.transparency(prefs.getInt(PanelGlass.TRANSPARENCY,PanelGlass.DEFAULT_TRANSPARENCY)));
+    }
+    @Override public void onConfigurationChanged(android.content.res.Configuration config){super.onConfigurationChanged(config);applyPlacement(config);}
+    @Override public void onResume(){super.onResume();applyPlacement(getResources().getConfiguration());visible=true;readingOrder.clear();NotificationBridge.watch(observer);SpletaSource.sync(true,null);render();music.start();weather.resume();handler.post(tick);if(prefs.getBoolean("edge_pending",false)&&Settings.canDrawOverlays(this))handler.post(this::enableEdge);}
     @Override public void onPause(){visible=false;if(music!=null)music.stop();weather.pause();NotificationBridge.unwatch(observer);handler.removeCallbacks(tick);handler.removeCallbacks(expireMissing);super.onPause();}
     @Override public void onRequestPermissionsResult(int code,String[] permissions,int[] results){super.onRequestPermissionsResult(code,permissions,results);if(code==735&&results.length>0&&results[0]==0)startForegroundService(new Intent(this,SpletaPushService.class));if(code==421){prefs.edit().putBoolean("edge_pending",false).apply();if(results.length>0&&results[0]==android.content.pm.PackageManager.PERMISSION_GRANTED)enableEdge();else toast("Боковая панель не включена: нужно разрешить служебное уведомление.");}if(code==420){if(results.length>0&&results[0]==android.content.pm.PackageManager.PERMISSION_GRANTED)weather.refresh(true);else toast("Без местоположения температура недоступна. Разрешение можно выдать в настройках Android.");}}
     private boolean unlocked(){KeyguardManager k=getSystemService(KeyguardManager.class);return k!=null&&!k.isDeviceLocked();}
@@ -93,7 +119,7 @@ public class PanelActivity extends Activity {
         weatherLabel=text(weather.label(),28,TEXT);weatherLabel.setContentDescription("Температура по местоположению. Нажмите для настройки");weatherLabel.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);weatherBox.addView(weatherLabel);
         TextView source=text(weather.placeLabel(),11,MUTED);weatherPlaceLabel=source;source.setMaxLines(2);source.setMaxWidth(dp(96));source.setEllipsize(android.text.TextUtils.TruncateAt.END);source.setGravity(Gravity.CENTER);source.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);weatherBox.addView(source);top.addView(weatherBox,new LinearLayout.LayoutParams(-2,-2));
         ImageButton settings=iconButton(R.drawable.ic_more,"Настройки Шторки",this::settings);settings.setContentDescription("Настройки Шторки");LinearLayout.LayoutParams settingsLp=new LinearLayout.LayoutParams(dp(48),dp(48));settingsLp.topMargin=dp(15);top.addView(settings,settingsLp);root.addView(top);gap(root,12);
-        music=new MusicCard(this);LinearLayout.LayoutParams musicLp=new LinearLayout.LayoutParams(-1,-2);musicLp.bottomMargin=dp(12);root.addView(music,musicLp);
+        music=new MusicCard(this);music.setBackground(PanelGlass.card(glassTint,dp(16),dp(1)));LinearLayout.LayoutParams musicLp=new LinearLayout.LayoutParams(-1,-2);musicLp.bottomMargin=dp(12);root.addView(music,musicLp);
         scroll=new ScrollView(this);scroll.setFillViewport(true);list=column();scroll.addView(list);
         root.addView(scroll,new LinearLayout.LayoutParams(-1,0,1));
         groupList=new ListView(this);groupList.setDivider(null);groupList.setCacheColorHint(Color.TRANSPARENT);groupList.setItemsCanFocus(true);groupList.setAdapter(groupAdapter);groupList.setClipToPadding(false);
@@ -217,7 +243,7 @@ public class PanelActivity extends Activity {
         labels.put(s.getUser()+":"+s.getPackageName(),label);return label;
     }
     private String plural(int n,String one,String few,String many){int m=n%100;if(m>=11&&m<=14)return many;return n%10==1?one:(n%10>=2&&n%10<=4?few:many);}
-    private GradientDrawable glass(){GradientDrawable d=new GradientDrawable(GradientDrawable.Orientation.TL_BR,new int[]{PanelColors.CARD_TOP,PanelColors.CARD_BOTTOM});d.setCornerRadius(dp(24));d.setStroke(dp(1),PanelColors.BORDER);return d;}
+    private GradientDrawable glass(){return PanelGlass.card(glassTint,dp(24),dp(1));}
     private LinearLayout card(){LinearLayout c=column();c.setPadding(dp(16),dp(13),dp(16),dp(13));c.setBackground(glass());LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,-2);lp.bottomMargin=dp(12);list.addView(c,lp);return c;}
     private TextView cardText(String value,int sp,int color){TextView t=text(value,sp,color);t.setIncludeFontPadding(false);t.setPadding(0,dp(1),0,dp(1));return t;}
     private View appCard(String key,List<Entry> entries){
@@ -225,7 +251,7 @@ public class PanelActivity extends Activity {
         Entry first=entries.get(0);boolean open=expanded.contains(key);
         FrameLayout stack=new FrameLayout(this);stack.setTag(key);stack.setLayoutParams(new AbsListView.LayoutParams(-1,-2));stack.setPadding(0,0,0,dp(5));
         if(!open&&entries.size()>1){
-            for(int i=2;i>=1;i--){View layer=new View(this);layer.setBackground(shape(i==2?PanelColors.STACK_BACK:PanelColors.STACK_FRONT,23));FrameLayout.LayoutParams layerLp=new FrameLayout.LayoutParams(-1,dp(24),Gravity.BOTTOM);layerLp.leftMargin=dp(i*7);layerLp.rightMargin=dp(i*7);layerLp.bottomMargin=dp((2-i)*5);stack.addView(layer,layerLp);}
+            for(int i=2;i>=1;i--){View layer=new View(this);layer.setBackground(shape(PanelGlass.stack(glassTint,i==2),23));FrameLayout.LayoutParams layerLp=new FrameLayout.LayoutParams(-1,dp(24),Gravity.BOTTOM);layerLp.leftMargin=dp(i*7);layerLp.rightMargin=dp(i*7);layerLp.bottomMargin=dp((2-i)*5);stack.addView(layer,layerLp);}
         }
         LinearLayout c=column();c.setPadding(dp(12),dp(4),dp(12),dp(4));c.setBackground(glass());FrameLayout.LayoutParams contentLp=new FrameLayout.LayoutParams(-1,-2);contentLp.bottomMargin=dp(!open&&entries.size()>1?10:0);stack.addView(c,contentLp);
         LinearLayout header=new LinearLayout(this);header.setGravity(Gravity.CENTER_VERTICAL);

@@ -12,7 +12,8 @@ final class PanelBackdrop {
     private final Activity activity;
     private final View surface;
     private final Consumer<Boolean> listener=this::apply;
-    private boolean registered;
+    private boolean registered,compact,blurAvailable;
+    private int tint=PanelGlass.DEFAULT_TINT,transparency=PanelGlass.DEFAULT_TRANSPARENCY;
     PanelBackdrop(Activity activity,View surface){this.activity=activity;this.surface=surface;}
     void attach(){
         if(Build.VERSION.SDK_INT<31){apply(false);return;}
@@ -20,8 +21,15 @@ final class PanelBackdrop {
         try{manager.addCrossWindowBlurEnabledListener(activity.getMainExecutor(),listener);registered=true;apply(manager.isCrossWindowBlurEnabled());}
         catch(RuntimeException unavailable){apply(false);}
     }
-    private void apply(boolean enabled){
+    void setAppearance(boolean compact,int tint,int transparency){
+        if(this.compact==compact&&this.tint==tint&&this.transparency==transparency)return;
+        this.compact=compact;this.tint=tint;this.transparency=transparency;apply(blurAvailable);
+    }
+    private void apply(boolean available){
+        blurAvailable=available;
         if(activity.isDestroyed())return;
+        // Blur-behind affects the whole window, including the area outside a narrow panel.
+        boolean enabled=available&&!compact&&transparency!=0;
         Window window=activity.getWindow();
         window.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
         if(Build.VERSION.SDK_INT>=31){
@@ -29,8 +37,8 @@ final class PanelBackdrop {
             if(enabled)params.flags|=WindowManager.LayoutParams.FLAG_BLUR_BEHIND;else params.flags&=~WindowManager.LayoutParams.FLAG_BLUR_BEHIND;
             params.setBlurBehindRadius(enabled?120:0);window.setAttributes(params);
         }
-        // Keep small header labels legible even above a white underlying app.
-        surface.setBackground(enabled?new ColorDrawable(0xcc18283d):new ShadeBackground());
+        int rim=compact?Math.max(1,Math.round(surface.getResources().getDisplayMetrics().density)):0;
+        surface.setBackground(PanelGlass.backdrop(tint,transparency,rim));
         window.setStatusBarColor(Color.TRANSPARENT);window.setNavigationBarColor(Color.TRANSPARENT);
         if(Build.VERSION.SDK_INT>=29){window.setStatusBarContrastEnforced(false);window.setNavigationBarContrastEnforced(false);}
     }

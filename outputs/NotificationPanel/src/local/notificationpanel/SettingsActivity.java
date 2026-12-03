@@ -47,13 +47,22 @@ public final class SettingsActivity extends Activity {
         root.setOnApplyWindowInsetsListener((v,i)->{int top,bottom;if(Build.VERSION.SDK_INT>=30){Insets b=i.getInsets(WindowInsets.Type.systemBars()|WindowInsets.Type.displayCutout());top=b.top;bottom=b.bottom;}else{top=i.getSystemWindowInsetTop();bottom=i.getSystemWindowInsetBottom();}v.setPadding(0,top,0,bottom);return i;});
         LinearLayout nav=new LinearLayout(this);nav.setGravity(Gravity.CENTER_VERTICAL);nav.setMinimumHeight(dp(56));nav.setPadding(dp(4),0,dp(16),0);
         ImageButton back=new ImageButton(this);back.setImageDrawable(new Mark(0));back.setContentDescription(page.equals("main")?"Назад к Шторке":"Назад к настройкам");back.setBackground(new RippleDrawable(ColorStateList.valueOf(PanelColors.RIPPLE),null,null));back.setOnClickListener(v->onBackPressed());nav.addView(back,new LinearLayout.LayoutParams(dp(48),dp(48)));
-        String title=page.equals("main")?"Настройки":page.equals("snooze")?"Свайп стопки":page.equals("rows")?"Карточек при раскрытии":"Исключённые приложения";
+        String title=page.equals("main")?"Настройки":page.equals("snooze")?"Свайп стопки":page.equals("rows")?"Карточек при раскрытии":page.equals("tablet")?PanelPlacement.LABEL:page.equals("tint")?"Оттенок стекла":page.equals("transparency")?"Прозрачность фона":"Исключённые приложения";
         TextView heading=text(title,20,PanelColors.TEXT);heading.setTypeface(Typeface.create("sans-serif-medium",0));heading.setAccessibilityHeading(true);nav.addView(heading,new LinearLayout.LayoutParams(0,-2,1));root.addView(nav);
         scroll=new ScrollView(this);scroll.setClipToPadding(false);scroll.setPadding(dp(16),dp(12),dp(16),dp(24));scroll.setFillViewport(false);
         body=column();scroll.addView(body);root.addView(scroll,new LinearLayout.LayoutParams(-1,0,1));setContentView(root);root.requestApplyInsets();
         if(page.equals("main")){mainPage();scroll.post(()->scroll.scrollTo(0,mainScroll));}
         else if(page.equals("snooze"))choices("stack_snooze_minutes",new int[]{1,15,30,60,120,0},new String[]{"Вернуть через 1 минуту","Вернуть через 15 минут","Вернуть через 30 минут","Вернуть через 1 час","Вернуть через 2 часа","Удалять без возврата"},15);
         else if(page.equals("rows"))choices("rows",new int[]{3,5,10},new String[]{"3 карточки","5 карточек","10 карточек"},3);
+        else if(page.equals("tablet")){
+            int[] modes={PanelPlacement.CENTER,PanelPlacement.LEFT,PanelPlacement.RIGHT,PanelPlacement.FULL};
+            String[] labels=new String[modes.length];for(int i=0;i<modes.length;i++)labels[i]=PanelPlacement.label(modes[i]);
+            choices(PanelPlacement.SETTING,modes,labels,PanelPlacement.CENTER);
+            TextView hint=text("На широком экране панель занимает 480 dp, если не выбран полный экран. На телефоне и в узком окне Шторка открывается как раньше.",13,PanelColors.MUTED);
+            hint.setPadding(dp(16),dp(8),dp(16),0);body.addView(hint);
+        }
+        else if(page.equals("tint"))choices(PanelGlass.TINT,new int[]{0,1,2,3},PanelGlass.tintChoices(),PanelGlass.DEFAULT_TINT);
+        else if(page.equals("transparency"))choices(PanelGlass.TRANSPARENCY,new int[]{0,1,2},PanelGlass.transparencyChoices(),PanelGlass.DEFAULT_TRANSPARENCY);
         else excluded();
     }
     private void section(String title){
@@ -78,6 +87,9 @@ public final class SettingsActivity extends Activity {
         section("Панель");edge=toggle("Боковая кнопка",EdgePanelService.running(),on->{if(on)enableEdge();else EdgePanelService.stop(this);edge.setChecked(EdgePanelService.running());});
         link("Свайп стопки",snooze(),()->showPage("snooze"));
         link("Карточек при раскрытии",String.valueOf(prefs.getInt("rows",3)),()->showPage("rows"));
+        link(PanelPlacement.LABEL,PanelPlacement.label(prefs.getInt(PanelPlacement.SETTING,PanelPlacement.CENTER)),()->showPage("tablet"));
+        link("Оттенок стекла",PanelGlass.tintLabel(prefs.getInt(PanelGlass.TINT,PanelGlass.DEFAULT_TINT)),()->showPage("tint"));
+        link("Прозрачность фона",PanelGlass.transparencyLabel(prefs.getInt(PanelGlass.TRANSPARENCY,PanelGlass.DEFAULT_TRANSPARENCY)),()->showPage("transparency"));
         section("Заводская шторка");
         toggle("Только в нашей Шторке",LocalNotifications.enabled(),on->prefs.edit().putBoolean(LocalNotifications.SETTING,on).apply());
         section("Скрывать уведомления");
