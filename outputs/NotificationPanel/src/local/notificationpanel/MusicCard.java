@@ -22,6 +22,7 @@ final class MusicCard extends LinearLayout {
     private final Map<MediaController,MediaController.Callback> watched=new LinkedHashMap<>();
     private final MediaSessionManager.OnActiveSessionsChangedListener sessions=this::bind;
     private final Runnable notifications=this::update;
+    private final Runnable expirePause=this::update;
     private static final MediaDismissal dismissals=new MediaDismissal();
     private MediaController selected;
     private boolean started;
@@ -49,7 +50,7 @@ final class MusicCard extends LinearLayout {
     private TextView label(int size,int color){TextView v=new TextView(activity);v.setTextSize(size);v.setTextColor(color);v.setMaxLines(1);v.setEllipsize(TextUtils.TruncateAt.END);return v;}
     private ImageButton control(int icon,String description,Runnable action){ImageButton b=new ImageButton(activity);b.setImageDrawable(new Symbol(icon));b.setContentDescription(description);b.setBackground(new RippleDrawable(android.content.res.ColorStateList.valueOf(PanelColors.RIPPLE),null,null));b.setOnClickListener(v->action.run());return b;}
     void start(){if(started||manager==null)return;started=true;try{manager.addOnActiveSessionsChangedListener(sessions,listener,main);NotificationBridge.watch(notifications);refresh();}catch(SecurityException e){stop();}}
-    void stop(){started=false;NotificationBridge.unwatch(notifications);if(manager!=null)manager.removeOnActiveSessionsChangedListener(sessions);clear();selected=null;artwork.setImageDrawable(null);setVisibility(GONE);}
+    void stop(){started=false;main.removeCallbacks(expirePause);NotificationBridge.unwatch(notifications);if(manager!=null)manager.removeOnActiveSessionsChangedListener(sessions);clear();selected=null;artwork.setImageDrawable(null);setVisibility(GONE);}
     private void clear(){for(Map.Entry<MediaController,MediaController.Callback> e:watched.entrySet())e.getKey().unregisterCallback(e.getValue());watched.clear();}
     private void refresh(){if(!started)return;try{bind(manager.getActiveSessions(listener));}catch(SecurityException e){stop();}}
     private void bind(List<MediaController> controllers){
@@ -61,15 +62,25 @@ final class MusicCard extends LinearLayout {
         };c.registerCallback(callback,main);watched.put(c,callback);}update();
     }
     private static boolean running(PlaybackState state){if(state==null)return false;int s=state.getState();return s==PlaybackState.STATE_PLAYING||s==PlaybackState.STATE_BUFFERING||s==PlaybackState.STATE_CONNECTING||s==PlaybackState.STATE_FAST_FORWARDING||s==PlaybackState.STATE_REWINDING||s==PlaybackState.STATE_SKIPPING_TO_NEXT||s==PlaybackState.STATE_SKIPPING_TO_PREVIOUS||s==PlaybackState.STATE_SKIPPING_TO_QUEUE_ITEM;}
-    private static int rank(MediaController c){PlaybackState s=c.getPlaybackState();return running(s)?2:s!=null&&s.getState()==PlaybackState.STATE_PAUSED?1:0;}
     private void update(){
+        main.removeCallbacks(expirePause);
         KeyguardManager keyguard=activity.getSystemService(KeyguardManager.class);
         if(!started||keyguard==null||keyguard.isDeviceLocked()){setVisibility(GONE);return;}
+        long now=SystemClock.elapsedRealtime(),bestRemaining=0;
+        int bestRank=0;
         MediaController best=null;for(MediaController c:watched.keySet()){
-            if(dismissals.isHidden(c.getSessionToken(),running(c.getPlaybackState())))continue;
-            if(rank(c)>0&&NotificationBridge.hasMediaNotification(c)&&(best==null||rank(c)>rank(best)||(rank(c)==rank(best)&&selected!=null&&c.getSessionToken().equals(selected.getSessionToken()))))best=c;
+            PlaybackState state=c.getPlaybackState();boolean playing=running(state);
+            if(dismissals.isHidden(c.getSessionToken(),playing))continue;
+            long remaining=state!=null&&state.getState()==PlaybackState.STATE_PAUSED
+                    ?MediaFreshness.pauseRemaining(state.getLastPositionUpdateTime(),now):0;
+            int rank=playing?2:remaining>0?1:0;
+            if(rank>0&&NotificationBridge.hasMediaNotification(c)&&(rank>bestRank||
+                    (rank==bestRank&&selected!=null&&c.getSessionToken().equals(selected.getSessionToken())))){
+                best=c;bestRank=rank;bestRemaining=remaining;
+            }
         }
         selected=best;if(best==null){setVisibility(GONE);artwork.setImageDrawable(null);return;}
+        if(bestRemaining>0)main.postDelayed(expirePause,bestRemaining);
         MediaMetadata m=best.getMetadata();CharSequence name=m==null?null:m.getText(MediaMetadata.METADATA_KEY_DISPLAY_TITLE);if(TextUtils.isEmpty(name)&&m!=null)name=m.getText(MediaMetadata.METADATA_KEY_TITLE);
         String app=best.getPackageName();try{app=activity.getPackageManager().getApplicationLabel(activity.getPackageManager().getApplicationInfo(app,0)).toString();}catch(Exception ignored){}
         title.setText(TextUtils.isEmpty(name)?app:name);
@@ -84,6 +95,7 @@ final class MusicCard extends LinearLayout {
     private void dismiss(){
         if(selected==null)return;
         dismissals.hide(selected.getSessionToken(),running(selected.getPlaybackState()));
+        main.removeCallbacks(expirePause);
         selected=null;artwork.setImageDrawable(null);setVisibility(GONE);
     }
     private void enabled(View v,boolean value){v.setEnabled(value);v.setAlpha(value?1f:.35f);}

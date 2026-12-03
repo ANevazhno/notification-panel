@@ -40,6 +40,8 @@ Run $javac @('-encoding','UTF-8','-d',$tests,(Join-Path $project 'src\local\noti
 Run $java @('-cp',$tests,'GroupingTest')
 Run $javac @('-encoding','UTF-8','-d',$tests,(Join-Path $project 'src\local\notificationpanel\MediaDismissal.java'),(Join-Path $project 'tests\MediaDismissalTest.java'))
 Run $java @('-cp',$tests,'local.notificationpanel.MediaDismissalTest')
+Run $javac @('-encoding','UTF-8','-d',$tests,(Join-Path $project 'src\local\notificationpanel\MediaFreshness.java'),(Join-Path $project 'tests\MediaFreshnessTest.java'))
+Run $java @('-cp',$tests,'local.notificationpanel.MediaFreshnessTest')
 Run $javac @('-encoding','UTF-8','-d',$tests,(Join-Path $project 'src\local\notificationpanel\UpdateCore.java'),(Join-Path $project 'tests\UpdateCoreTest.java'))
 Run $java @("-Djava.io.tmpdir=$WorkDir",'-cp',$tests,'UpdateCoreTest')
 $classJar=Join-Path $WorkDir 'classes.jar'

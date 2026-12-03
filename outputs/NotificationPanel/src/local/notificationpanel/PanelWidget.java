@@ -41,7 +41,7 @@ public final class PanelWidget extends AppWidgetProvider {
         v.setOnClickPendingIntent(R.id.widget_open,open(c,null));v.setOnClickPendingIntent(R.id.widget_footer,open(c,null));v.removeAllViews(R.id.widget_rows);
         if(Build.VERSION.SDK_INT>=31){
             v.setRemoteAdapter(R.id.widget_list,new RemoteViews.RemoteCollectionItems.Builder().setViewTypeCount(1).build());
-            Intent template=new Intent(c,PanelActivity.class).addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP|Intent.FLAG_ACTIVITY_SINGLE_TOP);
+            Intent template=WidgetOpenActivity.target(c).setData(Uri.parse("panel-widget://notification"));
             v.setPendingIntentTemplate(R.id.widget_list,PendingIntent.getActivity(c,700,template,PendingIntent.FLAG_UPDATE_CURRENT|PendingIntent.FLAG_MUTABLE));
         }else{v.setViewVisibility(R.id.widget_list,View.GONE);v.setViewVisibility(R.id.widget_rows,View.VISIBLE);}
         KeyguardManager k=c.getSystemService(KeyguardManager.class);
@@ -84,11 +84,22 @@ public final class PanelWidget extends AppWidgetProvider {
                 row.setTextViewText(R.id.widget_more,more.length()>0?"Ещё: "+more:"Ещё уведомлений: "+(group.getValue().size()-1));row.setViewVisibility(R.id.widget_more,View.VISIBLE);
             }
             if(preview.isEmpty())preview="Открыть уведомления";if(preview.length()>240)preview=preview.substring(0,240)+"…";
-            row.setTextViewText(R.id.widget_preview,preview);if(Build.VERSION.SDK_INT>=31){row.setOnClickFillInIntent(R.id.widget_row,new Intent().putExtra(GROUP,group.getKey()));items.addItem(shown,row);}
-            else{row.setOnClickPendingIntent(R.id.widget_row,open(c,group.getKey()));v.addView(R.id.widget_rows,row);}
+            row.setTextViewText(R.id.widget_preview,preview);
+            bindRowAction(c,row,R.id.widget_row,s,false);
+            row.setViewVisibility(R.id.widget_dismiss,s.isClearable()?View.VISIBLE:View.GONE);
+            if(s.isClearable())bindRowAction(c,row,R.id.widget_dismiss,s,true);
+            if(Build.VERSION.SDK_INT>=31)items.addItem(shown,row);else v.addView(R.id.widget_rows,row);
         }
         if(Build.VERSION.SDK_INT>=31)v.setRemoteAdapter(R.id.widget_list,items.build());
         if(groups.size()>(Build.VERSION.SDK_INT>=31?60:5))v.setTextViewText(R.id.widget_footer,"Все приложения в панели  →");return v;
+    }
+    private static void bindRowAction(Context c,RemoteViews row,int viewId,StatusBarNotification s,boolean dismiss){
+        Intent click=WidgetOpenActivity.row(s,dismiss);
+        if(Build.VERSION.SDK_INT>=31){row.setOnClickFillInIntent(viewId,click);return;}
+        click.setClass(c,WidgetOpenActivity.class).setData(new Uri.Builder().scheme("panel-widget")
+                .authority("notification").appendPath(dismiss?"dismiss":"open")
+                .appendPath(s.getKey()).appendPath(Long.toString(s.getPostTime())).build());
+        row.setOnClickPendingIntent(viewId,PendingIntent.getActivity(c,0,click,PendingIntent.FLAG_IMMUTABLE));
     }
 }
 

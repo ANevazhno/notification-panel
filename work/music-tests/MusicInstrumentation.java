@@ -4,7 +4,8 @@ public class MusicInstrumentation extends Instrumentation {
  Object card;Class<?> type;MediaSession session;StatusBarNotification media;int plays,pauses,nexts;Activity activity;
  Object call(String name,Class<?>[] types,Object... args)throws Exception{Method m=type.getDeclaredMethod(name,types);m.setAccessible(true);return m.invoke(card,args);}
  void expect(boolean value,String name){if(!value)throw new AssertionError(name);}
- void state(int state){session.setPlaybackState(new PlaybackState.Builder().setState(state,0,1).setActions(PlaybackState.ACTION_PLAY|PlaybackState.ACTION_PAUSE|PlaybackState.ACTION_SKIP_TO_NEXT).build());}
+ void state(int state){state(state,SystemClock.elapsedRealtime());}
+ void state(int state,long updatedAt){session.setPlaybackState(new PlaybackState.Builder().setState(state,0,1,updatedAt).setActions(PlaybackState.ACTION_PLAY|PlaybackState.ACTION_PAUSE|PlaybackState.ACTION_SKIP_TO_NEXT).build());}
  View find(View v,String description){if(v.getContentDescription()!=null&&description.contentEquals(v.getContentDescription()))return v;if(v instanceof ViewGroup)for(int i=0;i<((ViewGroup)v).getChildCount();i++){View found=find(((ViewGroup)v).getChildAt(i),description);if(found!=null)return found;}return null;}
  void notification(boolean posted){try{Class<?> bridge=Class.forName("local.notificationpanel.NotificationBridge",true,getTargetContext().getClassLoader());Object service=bridge.getDeclaredConstructor().newInstance();bridge.getMethod(posted?"onNotificationPosted":"onNotificationRemoved",StatusBarNotification.class).invoke(service,media);}catch(Exception e){throw new RuntimeException(e);}}
  @Override public void onCreate(Bundle args){super.onCreate(args);start();}
@@ -43,7 +44,12 @@ public class MusicInstrumentation extends Instrumentation {
   runOnMainSync(()->{expect(((View)card).getVisibility()==View.VISIBLE,"reposted notification restores session");state(PlaybackState.STATE_PAUSED);});
   Thread.sleep(400);
   runOnMainSync(()->expect(((View)card).getVisibility()==View.VISIBLE,"paused with notification retained"));
- runOnMainSync(()->{try{state(PlaybackState.STATE_STOPPED);call("update",new Class[]{});expect(((View)card).getVisibility()==View.GONE,"stopped hidden");notification(false);session.release();call("stop",new Class[]{});expect(((View)card).getVisibility()==View.GONE,"cleanup");}catch(Exception e){throw new RuntimeException(e);}});
+ runOnMainSync(()->{try{state(PlaybackState.STATE_PAUSED,Math.max(0,SystemClock.elapsedRealtime()-360_000L));
+    call("bind",new Class[]{List.class},Collections.singletonList(session.getController()));
+    expect(((View)card).getVisibility()==View.GONE,"old pause hidden on rebind even with live notification");
+    state(PlaybackState.STATE_PLAYING);call("update",new Class[]{});
+    expect(((View)card).getVisibility()==View.VISIBLE,"resuming stale session restores card");
+    state(PlaybackState.STATE_STOPPED);call("update",new Class[]{});expect(((View)card).getVisibility()==View.GONE,"stopped hidden");notification(false);session.release();call("stop",new Class[]{});expect(((View)card).getVisibility()==View.GONE,"cleanup");}catch(Exception e){throw new RuntimeException(e);}});
  result.putString("stream","PASS music: notification gating, manual close, pause/restart restoration, removal/repost, transport, stopped hidden, cleanup");finish(-1,result);
  }catch(Throwable e){result.putString("stream",android.util.Log.getStackTraceString(e));finish(0,result);}}
 }
