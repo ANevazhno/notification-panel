@@ -103,8 +103,6 @@ public final class SettingsActivity extends Activity {
         link("Spleta",SpletaSource.enabled()?"Подключение":"Подключить",()->startActivity(new Intent(this,SpletaActivity.class)));
         portal=text(SpletaSource.status(),13,PanelColors.MUTED);portal.setPadding(dp(16),dp(8),dp(16),0);body.addView(portal);
         portalPush=text(pushStatus(),13,PanelColors.MUTED);portalPush.setPadding(dp(16),dp(4),dp(16),0);body.addView(portalPush);
-        section("Hermes");
-        link("Дайджест","",()->startActivity(new Intent(this,HermesDigestActivity.class)));
         section("Приложение");
         accessValue=link("Доступ к уведомлениям",hasAccess()?"Разрешён":"Разрешить",()->startActivity(new Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)));
         link("Виджет на рабочий стол","",()->{android.appwidget.AppWidgetManager wm=android.appwidget.AppWidgetManager.getInstance(this);if(wm.isRequestPinAppWidgetSupported())wm.requestPinAppWidget(new ComponentName(this,PanelWidget.class),null,null);else Toast.makeText(this,"Удерживайте рабочий стол → Виджеты → Шторка",Toast.LENGTH_LONG).show();});
