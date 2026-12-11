@@ -24,7 +24,7 @@ final class PanelGlass {
 
     static GradientDrawable backdrop(int tint,int transparency,int rim){
         int[] p=PALETTES[tint(tint)];
-        int alpha=transparency==0?0xff:transparency==2?0xd4:0xe8;
+        int alpha=transparency==0?0xff:transparency==2?0xa1:0xb5;
         GradientDrawable d=new GradientDrawable(GradientDrawable.Orientation.TL_BR,
                 new int[]{withAlpha(p[0],alpha),withAlpha(p[1],alpha),withAlpha(p[2],alpha)});
         if(rim>0)d.setStroke(rim,0x38d6ebff);

@@ -31,6 +31,15 @@ public final class SwipeDismissLayout extends LinearLayout {
     private final java.util.function.BooleanSupplier dismiss;
     private boolean finishing;
     private android.animation.ValueAnimator collapse;
+    private int collapseHeight=-1;
+    @Override protected void onMeasure(int widthSpec,int heightSpec){
+        super.onMeasure(widthSpec,heightSpec);
+        // ListView may reassign row LayoutParams while filling or recycling children.
+        if(collapseHeight>=0)setMeasuredDimension(getMeasuredWidthAndState(),collapseHeight);
+    }
+    private void resetDismiss(){
+        collapseHeight=-1;setTranslationX(0);setAlpha(1);finishing=false;requestLayout();
+    }
     public SwipeDismissLayout(Context c,java.util.function.BooleanSupplier dismiss){super(c);setOrientation(VERTICAL);setClickable(true);this.dismiss=dismiss;slop=ViewConfiguration.get(c).getScaledTouchSlop();}
     public boolean onInterceptTouchEvent(MotionEvent e){
         if(finishing)return true;
@@ -62,13 +71,13 @@ public final class SwipeDismissLayout extends LinearLayout {
                         if(!isAttachedToWindow())return;
                         collapse=android.animation.ValueAnimator.ofInt(height,0);collapse.setDuration(180);
                         collapse.setInterpolator(new android.view.animation.DecelerateInterpolator());
-                        collapse.addUpdateListener(a->{getLayoutParams().height=(Integer)a.getAnimatedValue();requestLayout();});
+                        collapse.addUpdateListener(a->{collapseHeight=(Integer)a.getAnimatedValue();requestLayout();});
                         collapse.addListener(new android.animation.AnimatorListenerAdapter(){
                             private boolean cancelled;
                             public void onAnimationCancel(android.animation.Animator a){cancelled=true;}
                             public void onAnimationEnd(android.animation.Animator a){
                                 if(cancelled||!isAttachedToWindow())return;
-                                if(!dismiss.getAsBoolean()){getLayoutParams().height=android.view.ViewGroup.LayoutParams.WRAP_CONTENT;setTranslationX(0);setAlpha(1);finishing=false;requestLayout();}
+                                if(!dismiss.getAsBoolean())resetDismiss();
                             }
                         });collapse.start();
                     }).start();
@@ -77,7 +86,7 @@ public final class SwipeDismissLayout extends LinearLayout {
         }
         return true;
     }
-    @Override protected void onDetachedFromWindow(){animate().cancel();if(collapse!=null)collapse.cancel();super.onDetachedFromWindow();}
+    @Override protected void onDetachedFromWindow(){animate().cancel();if(collapse!=null){collapse.cancel();collapse=null;}if(finishing)resetDismiss();super.onDetachedFromWindow();}
 }
 
 

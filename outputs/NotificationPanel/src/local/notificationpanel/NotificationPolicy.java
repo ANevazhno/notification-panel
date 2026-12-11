@@ -5,6 +5,15 @@ import android.service.notification.StatusBarNotification;
 import java.util.Collections;
 
 final class NotificationPolicy {
+    static boolean canClearFromPanel(Context c,StatusBarNotification s){
+        if(!s.isClearable()||excluded(c,s)||!s.getUser().equals(android.os.Process.myUserHandle()))return false;
+        Notification n=s.getNotification();String pkg=s.getPackageName();
+        return !pkg.equals("android")&&!pkg.equals("com.android.systemui")
+                && !s.isOngoing()&&(n.flags&(Notification.FLAG_FOREGROUND_SERVICE|Notification.FLAG_NO_CLEAR))==0
+                && n.fullScreenIntent==null && !n.extras.containsKey(Notification.EXTRA_MEDIA_SESSION)
+                && !Notification.CATEGORY_CALL.equals(n.category)&&!Notification.CATEGORY_ALARM.equals(n.category)
+                && !Notification.CATEGORY_NAVIGATION.equals(n.category)&&!Notification.CATEGORY_TRANSPORT.equals(n.category);
+    }
     static boolean excluded(Context c,StatusBarNotification s){
         SharedPreferences prefs=c.getSharedPreferences("panel_settings",0);Notification n=s.getNotification();
         String app=SmsSource.groupKey(s);

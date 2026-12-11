@@ -90,6 +90,21 @@ public final class NotificationBridge extends NotificationListenerService {
         }
         catch(SecurityException e) { return false; }
     }
+    static boolean clearFromPanel(android.content.Context context,List<StatusBarNotification> expected){
+        // Clear only the entries present when the user opened the confirmation, not new arrivals.
+        List<StatusBarNotification> sms=new ArrayList<>(),spleta=new ArrayList<>(),other=new ArrayList<>();
+        Set<StatusBarNotification> current=Collections.newSetFromMap(new IdentityHashMap<>());
+        current.addAll(snapshot());
+        for(StatusBarNotification s:expected){
+            if(!current.contains(s)||!NotificationPolicy.canClearFromPanel(context,s))continue;
+            if(SmsSource.owns(s))sms.add(s);else if(SpletaSource.owns(s))spleta.add(s);else other.add(s);
+        }
+        boolean ok=true;
+        if(!sms.isEmpty())ok=dismissBatch(sms)&&ok;
+        if(!spleta.isEmpty())ok=dismissBatch(spleta)&&ok;
+        if(!other.isEmpty())ok=dismissBatch(other)&&ok;
+        return ok;
+    }
     public static boolean dismissBatch(List<StatusBarNotification> expected) {return handleBatch(expected,0);}
     public static boolean snoozeBatch(List<StatusBarNotification> expected,long durationMs) {if(durationMs<=0)return false;return handleBatch(expected,durationMs);}
     private static boolean handleBatch(List<StatusBarNotification> expected,long durationMs) {

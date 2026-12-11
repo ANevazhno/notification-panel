@@ -23,6 +23,9 @@ public class PanelActivity extends Activity {
     private ListView groupList;
     private final GroupAdapter groupAdapter=new GroupAdapter();
     private int renderMode=-1;
+    private ImageButton clearAll;
+    private List<StatusBarNotification> clearTargets=Collections.emptyList();
+    private final PendingSwipe<StatusBarNotification> pendingSwipe=new PendingSwipe<>();
     private int builtCards;
     private final android.util.LruCache<String,android.graphics.drawable.Drawable.ConstantState> icons=new android.util.LruCache<>(64);
     private final android.util.LruCache<String,String> labels=new android.util.LruCache<>(128);
@@ -37,6 +40,7 @@ public class PanelActivity extends Activity {
     private final Map<String,Long> missingSince=new HashMap<>();
     private final List<String> readingOrder=new ArrayList<>();
     private final Runnable expireMissing=()->{if(this.visible)render();};
+    private final Runnable refreshAfterSwipe=()->{if(this.visible)render();};
     private final Handler handler=new Handler(Looper.getMainLooper());
     private boolean visible, demo;
     private String requestedGroup;
@@ -93,7 +97,7 @@ public class PanelActivity extends Activity {
     }
     @Override public void onConfigurationChanged(android.content.res.Configuration config){super.onConfigurationChanged(config);applyPlacement(config);}
     @Override public void onResume(){super.onResume();applyPlacement(getResources().getConfiguration());visible=true;readingOrder.clear();NotificationBridge.watch(observer);SpletaSource.sync(true,null);render();music.start();weather.resume();handler.post(tick);if(prefs.getBoolean("edge_pending",false)&&Settings.canDrawOverlays(this))handler.post(this::enableEdge);}
-    @Override public void onPause(){visible=false;if(music!=null)music.stop();weather.pause();NotificationBridge.unwatch(observer);handler.removeCallbacks(tick);handler.removeCallbacks(expireMissing);super.onPause();}
+    @Override public void onPause(){visible=false;if(music!=null)music.stop();weather.pause();NotificationBridge.unwatch(observer);handler.removeCallbacks(tick);handler.removeCallbacks(expireMissing);handler.removeCallbacks(refreshAfterSwipe);super.onPause();}
     @Override public void onRequestPermissionsResult(int code,String[] permissions,int[] results){super.onRequestPermissionsResult(code,permissions,results);if(code==735&&results.length>0&&results[0]==0)startForegroundService(new Intent(this,SpletaPushService.class));if(code==421){prefs.edit().putBoolean("edge_pending",false).apply();if(results.length>0&&results[0]==android.content.pm.PackageManager.PERMISSION_GRANTED)enableEdge();else toast("Боковая панель не включена: нужно разрешить служебное уведомление.");}if(code==420){if(results.length>0&&results[0]==android.content.pm.PackageManager.PERMISSION_GRANTED)weather.refresh(true);else toast("Без местоположения температура недоступна. Разрешение можно выдать в настройках Android.");}}
     private boolean unlocked(){KeyguardManager k=getSystemService(KeyguardManager.class);return k!=null&&!k.isDeviceLocked();}
     private int dp(float n){return (int)(n*getResources().getDisplayMetrics().density+.5f);}
@@ -118,6 +122,16 @@ public class PanelActivity extends Activity {
         LinearLayout weatherBox=column();weatherBox.setGravity(Gravity.CENTER);weatherBox.setPadding(dp(8),dp(16),dp(8),0);weatherBox.setMinimumWidth(dp(64));weatherBox.setMinimumHeight(dp(64));weatherBox.setFocusable(true);weatherBox.setOnClickListener(v->weather.details());
         weatherLabel=text(weather.label(),28,TEXT);weatherLabel.setContentDescription("Температура по местоположению. Нажмите для настройки");weatherLabel.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);weatherBox.addView(weatherLabel);
         TextView source=text(weather.placeLabel(),11,MUTED);weatherPlaceLabel=source;source.setMaxLines(2);source.setMaxWidth(dp(96));source.setEllipsize(android.text.TextUtils.TruncateAt.END);source.setGravity(Gravity.CENTER);source.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);weatherBox.addView(source);top.addView(weatherBox,new LinearLayout.LayoutParams(-2,-2));
+        clearAll=iconButton(R.drawable.ic_clear_all,"Очистить уведомления",this::confirmClear);
+        clearAll.setColorFilter(Color.WHITE);
+        clearAll.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        clearAll.setPadding(dp(15),dp(15),dp(15),dp(15));
+        clearAll.setBackground(new android.graphics.drawable.RippleDrawable(
+                android.content.res.ColorStateList.valueOf(PanelColors.RIPPLE),
+                new android.graphics.drawable.InsetDrawable(shape(0x446c7790,24),dp(9)),
+                new android.graphics.drawable.InsetDrawable(shape(Color.WHITE,24),dp(9))));
+        clearAll.setVisibility(View.GONE);
+        LinearLayout.LayoutParams clearLp=new LinearLayout.LayoutParams(dp(48),dp(48));clearLp.topMargin=dp(15);top.addView(clearAll,clearLp);
         ImageButton settings=iconButton(R.drawable.ic_more,"Настройки Шторки",this::settings);settings.setContentDescription("Настройки Шторки");LinearLayout.LayoutParams settingsLp=new LinearLayout.LayoutParams(dp(48),dp(48));settingsLp.topMargin=dp(15);top.addView(settings,settingsLp);root.addView(top);gap(root,12);
         music=new MusicCard(this);music.setBackground(PanelGlass.card(glassTint,dp(16),dp(1)));LinearLayout.LayoutParams musicLp=new LinearLayout.LayoutParams(-1,-2);musicLp.bottomMargin=dp(12);root.addView(music,musicLp);
         scroll=new ScrollView(this);scroll.setFillViewport(true);list=column();scroll.addView(list);
@@ -128,7 +142,7 @@ public class PanelActivity extends Activity {
         if(weatherLabel!=null){View weatherBox=(View)weatherLabel.getParent();weatherBox.setContentDescription("Погода: "+weather.label()+", "+weather.placeLabel()+". Открыть сведения");}
         int mode=!unlocked()?0:demo?1:!access()?2:(!NotificationBridge.connected()&&!SpletaSource.enabled())?3:4;
         groupList.setVisibility(mode==4?View.VISIBLE:View.GONE);scroll.setVisibility(mode==4?View.GONE:View.VISIBLE);
-        if(mode!=4){if(renderMode==mode)return;list.removeAllViews();groupAdapter.clear();}renderMode=mode;
+        if(mode!=4){clearTargets=Collections.emptyList();clearAll.setVisibility(View.GONE);if(renderMode==mode)return;list.removeAllViews();groupAdapter.clear();}renderMode=mode;
         if(!unlocked()){note(list,"Разблокируйте телефон, чтобы увидеть уведомления.");return;}
         if(demo){renderDemo();return;}
         if(!access()){
@@ -142,8 +156,17 @@ public class PanelActivity extends Activity {
             list.addView(button("Переподключить",()->{android.service.notification.NotificationListenerService.requestRebind(new ComponentName(this,NotificationBridge.class));toast("Запрос отправлен Android");}));return;
         }
         List<Entry> entries=new ArrayList<>();
-        for(StatusBarNotification s:NotificationBridge.snapshot()) entries.add(new Entry(s));
+        List<StatusBarNotification> snapshot=NotificationBridge.snapshot();
+        for(StatusBarNotification s:snapshot) entries.add(new Entry(s));
         LinkedHashMap<String,List<Entry>> groups=Grouping.group(entries);
+        long swipeNow=SystemClock.uptimeMillis();
+        long swipeExpiry=pendingSwipe.update(snapshot,swipeNow);
+        handler.removeCallbacks(refreshAfterSwipe);
+        if(swipeExpiry!=Long.MAX_VALUE){
+            // Filter after grouping so an acknowledged swipe cannot uncover a hidden summary.
+            groups.values().removeIf(es->{es.removeIf(e->pendingSwipe.contains(e.sbn));return es.isEmpty();});
+            handler.postAtTime(refreshAfterSwipe,swipeExpiry);
+        }
         String focus=requestedGroup;
         if(focus!=null&&groups.containsKey(focus)){expanded.add(focus);openedAt.put(focus,SystemClock.elapsedRealtime());requestedGroup=null;}
         // Apps may cancel and repost all remaining notifications after a read action.
@@ -166,7 +189,14 @@ public class PanelActivity extends Activity {
             for(String key:readingOrder)if(groups.containsKey(key))stable.put(key,groups.get(key));
             groups=stable;
         }
-        int count=0;for(List<Entry> es:groups.values())count+=es.size();
+        int count=0;
+        List<StatusBarNotification> targets=new ArrayList<>();
+        for(List<Entry> es:groups.values())for(Entry e:es){
+            count++;
+            if(NotificationPolicy.canClearFromPanel(this,e.sbn))targets.add(e.sbn);
+        }
+        clearTargets=targets;
+        clearAll.setVisibility(targets.isEmpty()?View.GONE:View.VISIBLE);
         groupList.setContentDescription(count+" "+plural(count,"уведомление","уведомления","уведомлений")+" · "+groups.size()+" "+plural(groups.size(),"приложение","приложения","приложений"));
         groupAdapter.update(groups,focus);
     }
@@ -270,12 +300,18 @@ public class PanelActivity extends Activity {
         if(entries.size()>max)c.addView(button("Ещё "+(entries.size()-max),()->{groupAdapter.prepareMotion(key);showAll.put(key,max+10);render();}));
         return swipeStack(stack,key,entries,header);
     }
+    private void hideWhileSwipeSettles(List<StatusBarNotification> targets){
+        pendingSwipe.add(targets,SystemClock.uptimeMillis());
+        handler.removeCallbacks(refreshAfterSwipe);
+        handler.post(refreshAfterSwipe);
+    }
     private View swipeStack(FrameLayout stack,String key,List<Entry> entries,View header){
             List<StatusBarNotification> clearable=new ArrayList<>();for(Entry item:entries)if(item.sbn.isClearable())clearable.add(item.sbn);
             if(clearable.isEmpty())return stack;
             SwipeDismissLayout swipe=new SwipeDismissLayout(this,()->{
                 int minutes=prefs.getInt("stack_snooze_minutes",15);
                 if(!unlocked()||!(minutes>0?NotificationBridge.snoozeBatch(clearable,minutes*60000L):NotificationBridge.dismissBatch(clearable))){toast("Не удалось убрать стопку. Уведомления могли измениться — повторите свайп.");return false;}
+                hideWhileSwipeSettles(clearable);
                 if(clearable.size()==entries.size()){expanded.remove(key);showAll.remove(key);openedAt.remove(key);missingSince.remove(key);return true;}
                 return false;
             });swipe.setTag("stack:"+key);swipe.setLayoutParams(new AbsListView.LayoutParams(-1,-2));stack.setLayoutParams(new LinearLayout.LayoutParams(-1,-2));swipe.addView(stack);if(header!=null)swipe.setGestureRegion(header);return swipe;
@@ -292,7 +328,9 @@ public class PanelActivity extends Activity {
     }
     private void child(LinearLayout parent,Entry e){
         LinearLayout content=e.sbn.isClearable()?new SwipeDismissLayout(this,()->{
-            return current(e)&&NotificationBridge.dismiss(e.key());
+            if(!current(e)||!NotificationBridge.dismiss(e.key()))return false;
+            hideWhileSwipeSettles(Collections.singletonList(e.sbn));
+            return true;
         }):column();
         parent.addView(content,new LinearLayout.LayoutParams(-1,-2));parent=content;
         View line=new View(this);line.setBackgroundColor(PanelColors.DIVIDER);LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,dp(1));lp.topMargin=dp(2);lp.bottomMargin=dp(2);parent.addView(line,lp);
@@ -366,6 +404,17 @@ public class PanelActivity extends Activity {
         prefs.edit().putBoolean("edge_pending",false).apply();
         if(Build.VERSION.SDK_INT>=33&&checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS)!=android.content.pm.PackageManager.PERMISSION_GRANTED){requestPermissions(new String[]{android.Manifest.permission.POST_NOTIFICATIONS},421);return;}
         try{startForegroundService(new Intent(this,EdgePanelService.class));handler.postDelayed(()->toast(EdgePanelService.running()?"Полоска включена. Нажмите Домой — она появится слева.":"Полоска не запустилась. Проверьте разрешение поверх приложений."),800);}catch(RuntimeException e){EdgePanelService.lastError="Android запретил запуск: "+e.getClass().getSimpleName();toast("Android не разрешил запуск. Повторите включение из открытой панели.");}
+    }
+    private void confirmClear(){
+        if(!visible||!unlocked()||clearTargets.isEmpty())return;
+        List<StatusBarNotification> expected=new ArrayList<>(clearTargets);
+        new PanelDialog.Builder(this).setTitle("Очистить уведомления?")
+                .setMessage("Обычные уведомления исчезнут и из системной шторки. Сообщения и защищённые уведомления останутся.")
+                .setNegativeButton("Отмена",null).setPositiveButton("Очистить",(d,w)->{
+                    if(!visible||!unlocked()||!access())return;
+                    if(!NotificationBridge.clearFromPanel(this,expected))toast("Некоторые уведомления не удалось убрать");
+                    render();
+                }).show();
     }
     private void settings(){startActivity(new Intent(this,SettingsActivity.class));}
     private void renderDemo(){

@@ -1,4 +1,4 @@
-<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="local.notificationpanel" android:versionCode="44" android:versionName="0.11.18">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="local.notificationpanel" android:versionCode="47" android:versionName="0.11.21">
     <uses-sdk android:minSdkVersion="28" android:targetSdkVersion="36" />
     <uses-permission android:name="android.permission.READ_SMS" />
     <uses-permission android:name="android.permission.INTERNET" />
@@ -26,6 +26,7 @@
         <service android:name=".SpletaPushService" android:exported="false" android:foregroundServiceType="specialUse"><property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE" android:value="User-enabled persistent private portal notification stream without third-party push providers, with ongoing notification." /></service>
         <activity android:name=".WidgetOpenActivity" android:theme="@style/PanelTranslucentTheme" android:taskAffinity="" android:excludeFromRecents="true" android:exported="false" />
         <activity android:name=".SettingsActivity" android:exported="false" />
+        <activity android:name=".HermesDigestActivity" android:exported="false" />
         <activity android:name=".UpdateActivity" android:exported="false" />
         <provider android:name=".UpdateProvider" android:authorities="local.notificationpanel.updates" android:exported="false" android:grantUriPermissions="true" />
         <activity android:name=".PanelActivity" android:theme="@style/PanelTranslucentTheme" android:exported="true">
