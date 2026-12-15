@@ -12,6 +12,7 @@ import android.service.notification.StatusBarNotification;
 import android.view.*;
 import android.widget.*;
 import java.util.*;
+import local.notificationpanel.NotificationPolicy.Entry;
 
 public class PanelActivity extends Activity {
     private static final int BG=PanelColors.BACKGROUND, CARD=PanelColors.SURFACE, TEXT=PanelColors.TEXT, MUTED=PanelColors.MUTED, BLUE=PanelColors.ACCENT;
@@ -176,9 +177,8 @@ public class PanelActivity extends Activity {
             note(list,"Ожидаем подключение к Android. Если доступ уже включён, попробуйте переподключиться.");
             list.addView(button("Переподключить",()->{android.service.notification.NotificationListenerService.requestRebind(new ComponentName(this,NotificationBridge.class));toast("Запрос отправлен Android");}));return;
         }
-        List<Entry> entries=new ArrayList<>();
         List<StatusBarNotification> snapshot=NotificationBridge.snapshot();
-        for(StatusBarNotification s:snapshot) entries.add(new Entry(s));
+        List<Entry> entries=NotificationPolicy.entries(this,snapshot);
         boolean byCategory=categorized();
         LinkedHashMap<String,List<Entry>> groups=byCategory?Grouping.group(entries,this::categoryKey):Grouping.group(entries);
         if(byCategory){
@@ -291,16 +291,6 @@ public class PanelActivity extends Activity {
         Context pc=createPackageContext(pkg,0);android.graphics.drawable.Drawable icon=pc.getApplicationInfo().loadIcon(pc.getPackageManager());if(icon.getConstantState()!=null)icons.put(pkg,icon.getConstantState());return icon;
     }
 
-    private final class Entry implements Grouping.Entry {
-        final StatusBarNotification sbn; final Notification n; final String app;
-        Entry(StatusBarNotification s){sbn=s;n=s.getNotification();app=SmsSource.groupKey(s);}
-        public String key(){return sbn.getKey();}public String appKey(){return app;}public String originalGroup(){return sbn.getGroupKey();}
-        public boolean summary(){return (n.flags&Notification.FLAG_GROUP_SUMMARY)!=0;}
-        public long time(){return sbn.getPostTime();}
-        public boolean excluded(){
-            return NotificationPolicy.excluded(PanelActivity.this,sbn);
-        }
-    }
     private String appName(StatusBarNotification s){
         if(SmsSource.owns(s))return "SMS";
         if(SpletaSource.owns(s))return "Spleta";
@@ -479,10 +469,21 @@ public class PanelActivity extends Activity {
         ImageButton more=iconButton(R.drawable.ic_more,"Другие действия: "+title(e.n),()->{
             List<String> labels=new ArrayList<>();List<Runnable> callbacks=new ArrayList<>();
             if(e.n.actions!=null)for(Notification.Action a:e.n.actions)if(a.actionIntent!=null&&a!=readAction){labels.add(String.valueOf(a.title));callbacks.add(()->action(e,a));}
+            labels.add("Назначить группу приложению…");callbacks.add(()->assignCategory(e));
             labels.add("Полный текст");callbacks.add(()->new PanelDialog.Builder(this).setTitle(title(e.n)).setMessage(body(e.n)).setPositiveButton("Закрыть",null).show());
             if(e.sbn.isClearable()){labels.add("Убрать уведомление…");callbacks.add(()->new PanelDialog.Builder(this).setTitle("Убрать из шторки?").setMessage(SmsSource.owns(e.sbn)?"SMS будет скрыто только здесь. В «Сообщениях» оно останется непрочитанным.":LocalNotifications.owns(e.sbn)?"Сохранённая карточка будет удалена с телефона.":"Это удалит уведомление и из системной шторки.").setNegativeButton("Отмена",null).setPositiveButton("Убрать",(d,w)->{if(!NotificationBridge.dismiss(e.key()))toast("Уведомление уже недоступно");}).show());}
             new PanelDialog.Builder(this).setTitle("Действия").setItems(labels.toArray(new String[0]),(d,index)->callbacks.get(index).run()).show();
         });more.setTag("more:"+e.key());more.setContentDescription("Другие действия: "+title(e.n));actions.addView(more,new LinearLayout.LayoutParams(dp(48),dp(48)));
+    }
+    private void assignCategory(Entry entry){
+        if(!visible||!unlocked()||!access())return;
+        String key=CategoryPreferences.sourceKey(entry.sbn);
+        CategoryPicker.show(this,key,appName(entry.sbn),updated->{
+            reloadCategories();
+            if(updated.enabled)requestedGroup=entry.app;
+            render();
+            toast("Группа: "+updated.groupFor(key).name+(updated.enabled?"":" · применяется в режиме «По группам»"));
+        });
     }
     private Button compactAction(String label,Runnable action){
         Button b=button(label,action);b.setPadding(dp(10),dp(7),dp(10),dp(7));

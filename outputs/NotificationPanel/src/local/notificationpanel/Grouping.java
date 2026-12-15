@@ -13,6 +13,11 @@ public final class Grouping {
     }
     public static <T extends Entry> LinkedHashMap<String, List<T>> group(
             Collection<T> input, java.util.function.Function<? super T,String> displayKey) {
+        LinkedHashMap<String,List<T>> groups = new LinkedHashMap<>();
+        for (T e : visibleItems(input)) groups.computeIfAbsent(displayKey.apply(e), k->new ArrayList<>()).add(e);
+        return groups;
+    }
+    static <T extends Entry> List<T> visibleItems(Collection<T> input) {
         Map<String,T> unique = new LinkedHashMap<>();
         for (T e : input) unique.put(e.key(), e);
         Set<String> childGroups = new HashSet<>();
@@ -25,8 +30,6 @@ public final class Grouping {
             items.add(e);
         }
         items.sort((a,b)->Long.compare(b.time(),a.time()));
-        LinkedHashMap<String,List<T>> groups = new LinkedHashMap<>();
-        for (T e : items) groups.computeIfAbsent(displayKey.apply(e), k->new ArrayList<>()).add(e);
-        return groups;
+        return items;
     }
 }

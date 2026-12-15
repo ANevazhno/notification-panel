@@ -178,48 +178,34 @@ public final class SettingsActivity extends Activity {
     private void categoryAppsPage(){
         CategoryModel settings=CategoryPreferences.load(this);
         Map<String,String> names=new HashMap<>();
-        names.put(CategoryPreferences.SMS,"SMS (прямое чтение)");
-        names.put(CategoryPreferences.SPLETA,"Spleta");
-        android.content.pm.PackageManager pm=getPackageManager();
-        Intent launcher=new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER);
-        for(android.content.pm.ResolveInfo app:pm.queryIntentActivities(launcher,0)){
-            if(app.activityInfo==null||getPackageName().equals(app.activityInfo.packageName))continue;
-            names.put(app.activityInfo.packageName,app.activityInfo.applicationInfo.loadLabel(pm).toString());
+        KeyguardManager keyguard=getSystemService(KeyguardManager.class);
+        if(keyguard!=null&&!keyguard.isDeviceLocked()&&hasAccess()&&(NotificationBridge.connected()||SpletaSource.enabled())){
+            android.content.pm.PackageManager pm=getPackageManager();
+            for(NotificationPolicy.Entry entry:Grouping.visibleItems(NotificationPolicy.entries(this,NotificationBridge.snapshot()))){
+                String key=CategoryPreferences.sourceKey(entry.sbn);
+                if(names.containsKey(key))continue;
+                String label=key;
+                if(CategoryPreferences.SMS.equals(key))label="SMS (прямое чтение)";
+                else if(CategoryPreferences.SPLETA.equals(key))label="Spleta";
+                else try{label=pm.getApplicationLabel(pm.getApplicationInfo(key,0)).toString();}
+                catch(android.content.pm.PackageManager.NameNotFoundException ignored){}
+                names.put(key,label);
+            }
         }
-        Set<String> more=new HashSet<>(settings.assignments.keySet());
-        for(StatusBarNotification s:NotificationBridge.snapshot())more.add(CategoryPreferences.sourceKey(s));
-        for(String key:more){
-            if(key.equals(getPackageName())||names.containsKey(key))continue;
-            String label=key;
-            try{label=pm.getApplicationLabel(pm.getApplicationInfo(key,0)).toString();}
-            catch(android.content.pm.PackageManager.NameNotFoundException ignored){}
-            names.put(key,label);
+        if(names.isEmpty()){
+            categoryHint("Сейчас в Шторке нет видимых уведомлений. Когда появится уведомление, группу можно выбрать и через его меню ⋯.");
+            return;
         }
-        categoryHint("Нажмите на приложение и выберите группу. Распределение можно настроить заранее, не дожидаясь уведомлений.");
+        categoryHint("Здесь только приложения с видимыми уведомлениями на момент открытия списка. Назначенные группы сохраняются и после исчезновения уведомлений.");
         section("Приложения и источники");
         List<String> keys=new ArrayList<>(names.keySet());
         java.text.Collator order=java.text.Collator.getInstance(getResources().getConfiguration().getLocales().get(0));
         keys.sort((a,b)->{int result=order.compare(names.get(a),names.get(b));return result!=0?result:a.compareTo(b);});
         for(String key:keys){
             String label=names.get(key);
-            valueLink(label,settings.groupFor(key).name,detail->chooseCategory(key,label,detail));
+            valueLink(label,settings.groupFor(key).name,detail->CategoryPicker.show(this,key,label,
+                    updated->detail.setText(updated.groupFor(key).name)));
         }
-    }
-    private void chooseCategory(String key,String label,TextView detail){
-        CategoryModel settings=CategoryPreferences.load(this);
-        String[] choices=new String[settings.groups.size()];
-        String selected=settings.groupFor(key).id;
-        int checked=-1;
-        for(int i=0;i<choices.length;i++){
-            CategoryModel.Group category=settings.groups.get(i);
-            choices[i]=category.name;
-            if(category.id.equals(selected))checked=i;
-        }
-        new PanelDialog.Builder(this).setTitle(label).setSingleChoiceItems(choices,checked,(d,which)->{
-            CategoryModel updated=CategoryPreferences.load(this).withAssignment(key,settings.groups.get(which).id);
-            CategoryPreferences.save(this,updated);
-            detail.setText(updated.groupFor(key).name);
-        }).show();
     }
     private void excluded(){
         Map<String,String> names=new HashMap<>();Set<String> selected=new HashSet<>(prefs.getStringSet("excluded",Collections.emptySet()));

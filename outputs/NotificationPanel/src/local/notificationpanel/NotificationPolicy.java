@@ -2,9 +2,29 @@ package local.notificationpanel;
 import android.app.Notification;
 import android.content.*;
 import android.service.notification.StatusBarNotification;
+import java.util.ArrayList;
 import java.util.Collections;
+import java.util.List;
 
 final class NotificationPolicy {
+    static final class Entry implements Grouping.Entry {
+        final StatusBarNotification sbn;
+        final Notification n;
+        final String app;
+        private final Context context;
+        Entry(Context context,StatusBarNotification s){this.context=context;sbn=s;n=s.getNotification();app=SmsSource.groupKey(s);}
+        public String key(){return sbn.getKey();}
+        public String appKey(){return app;}
+        public String originalGroup(){return sbn.getGroupKey();}
+        public boolean summary(){return (n.flags&Notification.FLAG_GROUP_SUMMARY)!=0;}
+        public long time(){return sbn.getPostTime();}
+        public boolean excluded(){return NotificationPolicy.excluded(context,sbn);}
+    }
+    static List<Entry> entries(Context context,List<StatusBarNotification> snapshot){
+        List<Entry> entries=new ArrayList<>(snapshot.size());
+        for(StatusBarNotification s:snapshot)entries.add(new Entry(context,s));
+        return entries;
+    }
     static boolean canClearFromPanel(Context c,StatusBarNotification s){
         if(!s.isClearable()||excluded(c,s)||!s.getUser().equals(android.os.Process.myUserHandle()))return false;
         Notification n=s.getNotification();String pkg=s.getPackageName();
