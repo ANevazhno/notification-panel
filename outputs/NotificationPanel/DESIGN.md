@@ -1,5 +1,13 @@
 # Notification panel design
 
+## 0.11.36 — larger weather and stacked controls
+
+Approved lower layout in `previews/weather-size.png`: clock and date on the left, weather in a 128 dp slot with a 60 dp glyph, up to 36 dp temperature and a 14 sp caption. Narrow windows below 360 dp scale the slot and glyph down. Time keeps the 64 dp maximum. Settings and clear share one 48 dp column, each retaining a 48 dp touch target. Clear is invisible, not removed, when there are no eligible notifications. Preserve the confirmation and the entire weather tap target. This supersedes 0.11.35 sizing.
+
+## 0.11.35 — weather in the clock header
+
+Retain the 80/104 dp weather slot. A 34/40 dp animated sky glyph and auto-sized temperature share a line; city or cached model time below. The entire slot remains one accessible target. A larger glyph and manual city selection live in the weather sheet. Precipitation stays inside the icon, never over the clock or notifications. No motion when stale, paused, unfocused, in power saver or with system animations off. Never infer precipitation from temperature or display a clear sky for an unknown WMO code. See WEATHER.md for cache and privacy rules.
+
 ## 0.11.34 — swipe a whole category
 
 A deliberate left swipe on a folded category or on the header of an expanded one uses the existing stack duration (default 15 minutes). The rows keep individual dismissal. Include eligible members behind «Ещё», not just the rendered rows. Revalidate exact instances against current visible membership and bulk-clear protections before dispatch. Android and local copies retain existing summary handling; direct SMS and Spleta are hidden separately, without changing their read state. Omit only accepted targets during callback latency. No change to app stack or widget settings.

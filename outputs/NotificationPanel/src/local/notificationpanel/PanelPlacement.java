@@ -12,6 +12,13 @@ final class PanelPlacement {
         return preference>=CENTER&&preference<=FULL?preference:CENTER;
     }
 
+    // 18 dp edges + a single 48 dp tool column. Below 360 dp split the
+    // width deficit between the clock and weather instead of squeezing just the time.
+    static int weatherWidth(int panelDp){
+        return Math.max(80,128-Math.max(0,360-panelDp)/2);
+    }
+    static int weatherIcon(int panelDp){return weatherWidth(panelDp)/2-4;}
+
     static String label(int placement){
         switch(placement){
             case LEFT:return "Слева";

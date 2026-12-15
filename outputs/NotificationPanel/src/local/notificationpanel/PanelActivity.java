@@ -36,16 +36,10 @@ public class PanelActivity extends Activity {
     private final android.util.LruCache<String,android.graphics.drawable.Drawable.ConstantState> icons=new android.util.LruCache<>(64);
     private final android.util.LruCache<String,String> labels=new android.util.LruCache<>(128);
     private TextView clockLabel,dateLabel,weatherLabel,weatherPlaceLabel;
+    private LinearLayout weatherBox;
+    private WeatherIcon weatherIcon;
     private void updateWeather(){
-        if(weatherLabel==null)return;
-        boolean enabled=weather.permitted();
-        int max=enabled?25:15;
-        weatherLabel.setAutoSizeTextTypeUniformWithConfiguration(12,max,1,android.util.TypedValue.COMPLEX_UNIT_DIP);
-        weatherLabel.setText(enabled?weather.label():"Погода");
-        weatherPlaceLabel.setVisibility(enabled?View.VISIBLE:View.GONE);
-        weatherPlaceLabel.setText(weather.placeLabel());
-        ((View)weatherLabel.getParent()).setContentDescription(enabled?
-                "Погода: "+weather.label()+", "+weather.placeLabel()+". Открыть сведения":"Настроить погоду по местоположению");
+        if(weatherBox!=null)weather.bind(weatherBox,weatherIcon,weatherLabel,weatherPlaceLabel);
     }
     private WeatherController weather;
     private PanelBackdrop backdrop;
@@ -114,8 +108,8 @@ public class PanelActivity extends Activity {
     }
     @Override public void onConfigurationChanged(android.content.res.Configuration config){super.onConfigurationChanged(config);applyPlacement(config);}
     @Override public void onResume(){super.onResume();applyPlacement(getResources().getConfiguration());visible=true;readingOrder.clear();reloadCategories();NotificationBridge.watch(observer);SpletaSource.sync(true,null);render();music.start();weather.resume();handler.post(tick);if(prefs.getBoolean("edge_pending",false)&&Settings.canDrawOverlays(this))handler.post(this::enableEdge);}
-    @Override public void onPause(){visible=false;if(music!=null)music.stop();weather.pause();NotificationBridge.unwatch(observer);handler.removeCallbacks(tick);handler.removeCallbacks(expireMissing);handler.removeCallbacks(refreshAfterSwipe);handler.removeCallbacks(finishRebind);super.onPause();}
-    @Override public void onRequestPermissionsResult(int code,String[] permissions,int[] results){super.onRequestPermissionsResult(code,permissions,results);if(code==735&&results.length>0&&results[0]==0)startForegroundService(new Intent(this,SpletaPushService.class));if(code==421){prefs.edit().putBoolean("edge_pending",false).apply();if(results.length>0&&results[0]==android.content.pm.PackageManager.PERMISSION_GRANTED)enableEdge();else toast("Боковая панель не включена: нужно разрешить служебное уведомление.");}if(code==420){if(results.length>0&&results[0]==android.content.pm.PackageManager.PERMISSION_GRANTED)weather.refresh(true);else toast("Без местоположения температура недоступна. Разрешение можно выдать в настройках Android.");}}
+    @Override public void onPause(){visible=false;if(music!=null)music.stop();weather.pause();updateWeather();NotificationBridge.unwatch(observer);handler.removeCallbacks(tick);handler.removeCallbacks(expireMissing);handler.removeCallbacks(refreshAfterSwipe);handler.removeCallbacks(finishRebind);super.onPause();}
+    @Override public void onRequestPermissionsResult(int code,String[] permissions,int[] results){super.onRequestPermissionsResult(code,permissions,results);if(code==735&&results.length>0&&results[0]==0)startForegroundService(new Intent(this,SpletaPushService.class));if(code==421){prefs.edit().putBoolean("edge_pending",false).apply();if(results.length>0&&results[0]==android.content.pm.PackageManager.PERMISSION_GRANTED)enableEdge();else toast("Боковая панель не включена: нужно разрешить служебное уведомление.");}if(code==420)weather.permissionResult(results.length>0&&results[0]==android.content.pm.PackageManager.PERMISSION_GRANTED);}
     private boolean unlocked(){KeyguardManager k=getSystemService(KeyguardManager.class);return k!=null&&!k.isDeviceLocked();}
     private int dp(float n){return (int)(n*getResources().getDisplayMetrics().density+.5f);}
     private LinearLayout column(){LinearLayout l=new LinearLayout(this);l.setOrientation(LinearLayout.VERTICAL);return l;}
@@ -176,8 +170,7 @@ public class PanelActivity extends Activity {
     }
     private void render(){
         if(scroll==null){
-        android.content.res.Configuration config=getResources().getConfiguration();
-        boolean narrow=config.screenWidthDp<420||config.fontScale>1.15f;
+        int panelDp=getResources().getConfiguration().screenWidthDp;
         LinearLayout top=new LinearLayout(this);top.setGravity(Gravity.CENTER_VERTICAL);
         LinearLayout clockBlock=column();
         clockLabel=text(android.text.format.DateFormat.format("HH:mm",new Date()).toString(),64,TEXT);
@@ -185,22 +178,31 @@ public class PanelActivity extends Activity {
         clockLabel.setMaxLines(1);clockLabel.setPadding(0,0,0,0);
         // Bound by the available pixels, not by the user's scaled minimum font size.
         clockLabel.setAutoSizeTextTypeUniformWithConfiguration(18,64,2,android.util.TypedValue.COMPLEX_UNIT_DIP);
-        clockBlock.addView(clockLabel);
+        clockLabel.setIncludeFontPadding(false);clockLabel.setGravity(Gravity.START|Gravity.CENTER_VERTICAL);
+        clockBlock.addView(clockLabel,new LinearLayout.LayoutParams(-1,dp(76)));
         dateLabel=text(new java.text.SimpleDateFormat("EEEE, d MMMM",new Locale("ru")).format(new Date()),14,TEXT);
-        if(!narrow){LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,-2);lp.topMargin=-dp(6);clockBlock.addView(dateLabel,lp);}
+        dateLabel.setMaxLines(2);dateLabel.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        clockBlock.addView(dateLabel,new LinearLayout.LayoutParams(-1,-2));
         top.addView(clockBlock,new LinearLayout.LayoutParams(0,-2,1));
-        LinearLayout weatherBox=column();weatherBox.setGravity(Gravity.CENTER);weatherBox.setPadding(dp(3),0,dp(3),0);
+        weatherBox=column();weatherBox.setGravity(Gravity.CENTER);weatherBox.setPadding(dp(2),0,dp(2),0);
         weatherBox.setMinimumHeight(dp(48));weatherBox.setFocusable(true);weatherBox.setOnClickListener(v->weather.details());
+        LinearLayout reading=new LinearLayout(this);reading.setGravity(Gravity.CENTER);
+        weatherIcon=new WeatherIcon(this);int side=dp(PanelPlacement.weatherIcon(panelDp));
+        reading.addView(weatherIcon,new LinearLayout.LayoutParams(side,side));
         weatherLabel=text("",14,TEXT);weatherLabel.setGravity(Gravity.CENTER);weatherLabel.setMaxLines(1);
-        weatherLabel.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);weatherBox.addView(weatherLabel);
-        weatherPlaceLabel=text("",11,TEXT);weatherPlaceLabel.setMaxLines(2);
+        weatherLabel.setPadding(0,0,0,0);weatherLabel.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        reading.addView(weatherLabel,new LinearLayout.LayoutParams(0,side,1));weatherBox.addView(reading,new LinearLayout.LayoutParams(-1,-2));
+        weatherPlaceLabel=text("",14,TEXT);weatherPlaceLabel.setMaxLines(1);
         weatherPlaceLabel.setEllipsize(android.text.TextUtils.TruncateAt.END);weatherPlaceLabel.setGravity(Gravity.CENTER);
         weatherPlaceLabel.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);weatherBox.addView(weatherPlaceLabel);
-        top.addView(weatherBox,new LinearLayout.LayoutParams(dp(narrow?80:104),-2));
+        top.addView(weatherBox,new LinearLayout.LayoutParams(dp(PanelPlacement.weatherWidth(panelDp)),-2));
+        LinearLayout tools=column();
+        placeTool(tools,iconButton(R.drawable.ic_panel_settings,"Настройки Шторки",this::settings));
         clearAll=iconButton(R.drawable.ic_clear_all,"Очистить уведомления",this::confirmClear);
-        clearAll.setVisibility(View.GONE);placeTool(top,clearAll);
-        placeTool(top,iconButton(R.drawable.ic_panel_settings,"Настройки Шторки",this::settings));
-        root.addView(top);if(narrow)root.addView(dateLabel);gap(root,10);
+        // Reserve the bottom slot even with no clearable items, keeping settings in place.
+        clearAll.setVisibility(View.INVISIBLE);placeTool(tools,clearAll);
+        top.addView(tools,new LinearLayout.LayoutParams(dp(48),-2));
+        root.addView(top);gap(root,10);
         connectionNotice=button("",this::connectionDetails);
         connectionNotice.setBackground(shape(0xf2344050,15));connectionNotice.setTextColor(0xffffd6a5);
         connectionNotice.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
@@ -239,7 +241,7 @@ public class PanelActivity extends Activity {
             connectionNotice.setEnabled(!waiting);
         }
         groupList.setVisibility(mode==4?View.VISIBLE:View.GONE);scroll.setVisibility(mode==4?View.GONE:View.VISIBLE);
-        if(mode!=4){clearTargets=Collections.emptyList();clearAll.setVisibility(View.GONE);if(renderMode==mode)return;list.removeAllViews();groupAdapter.clear();}renderMode=mode;
+        if(mode!=4){clearTargets=Collections.emptyList();clearAll.setVisibility(View.INVISIBLE);if(renderMode==mode)return;list.removeAllViews();groupAdapter.clear();}renderMode=mode;
         if(mode==0){note(card(),"Разблокируйте устройство, чтобы увидеть уведомления.");return;}
         if(mode==1){renderDemo();return;}
         if(mode==2){
@@ -302,7 +304,7 @@ public class PanelActivity extends Activity {
             if(NotificationPolicy.canClearFromPanel(this,e.sbn))targets.add(e.sbn);
         }
         clearTargets=targets;
-        clearAll.setVisibility(targets.isEmpty()?View.GONE:View.VISIBLE);
+        clearAll.setVisibility(targets.isEmpty()?View.INVISIBLE:View.VISIBLE);
         int sections=0;for(String key:keys)if(CategoryModel.isCategoryKey(key))sections++;
         int apps=groups.size()-sections;
         String description=count+" "+plural(count,"уведомление","уведомления","уведомлений");
