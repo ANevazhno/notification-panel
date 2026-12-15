@@ -139,7 +139,7 @@ public final class SettingsActivity extends Activity {
         }
         if(wide){View divider=new View(this);divider.setBackgroundColor(DIVIDER);root.addView(divider,new LinearLayout.LayoutParams(dp(1),-1));}
         if(page!=Page.HOME){
-            String heading=page==Page.GROUP?currentGroup().name:page.title;
+            String heading=page==Page.GROUP?currentGroup().label():page.title;
             detail=pane(heading,wide?width-rail-dp(1):width,false);
             switch(page){
                 case GROUPS: groupsPage();break;
@@ -332,21 +332,23 @@ public final class SettingsActivity extends Activity {
         body.addView(selector);
         Map<String,String> visible=visibleSources();
         section("");link(Page.APPS,"Видимых: "+visible.size());
+        categoryRow(settings,CategoryModel.STANDALONE_OPTION,visible);
         section("Группы");
-        for(CategoryModel.Group category:settings.groups){
-            List<String> assigned=new ArrayList<>();
-            for(Map.Entry<String,String> app:visible.entrySet())if(settings.groupFor(app.getKey()).id.equals(category.id))assigned.add(app.getValue());
-            String summary=assigned.isEmpty()?"Нет видимых уведомлений":String.join(", ",assigned.subList(0,Math.min(3,assigned.size())))+
-                    (assigned.size()>3?" +"+(assigned.size()-3):"");
-            entry(category.name,summary,()->{groupId=category.id;open(Page.GROUP);});
-        }
+        for(CategoryModel.Group category:settings.groups)categoryRow(settings,category,visible);
         action("+  Добавить группу",ACCENT,()->editCategory(null));
         section("");link(Page.FILTERS,"Фильтры");
-        hint(settings.enabled?"У каждого приложения одна группа. Без назначения — «Остальные». Виджет группирует по приложениям.":
+        hint(settings.enabled?"Приложения без назначения попадают в «Остальные». Чтобы показывать приложение отдельно, выберите «Без раздела».":
                 "Назначения сохраняются. Чтобы увидеть категории в Шторке, выберите «По группам».");
     }
+    private void categoryRow(CategoryModel settings,CategoryModel.Group category,Map<String,String> visible){
+        List<String> assigned=new ArrayList<>();
+        for(Map.Entry<String,String> app:visible.entrySet())if(settings.groupFor(app.getKey()).id.equals(category.id))assigned.add(app.getValue());
+        String summary=assigned.isEmpty()?(category.standalone()?"Отдельные стопки под группами":"Нет видимых уведомлений"):
+                String.join(", ",assigned.subList(0,Math.min(3,assigned.size())))+(assigned.size()>3?" +"+(assigned.size()-3):"");
+        entry(category.label(),summary,()->{groupId=category.id;open(Page.GROUP);});
+    }
     private CategoryModel.Group currentGroup(){
-        for(CategoryModel.Group item:CategoryPreferences.load(this).groups)if(item.id.equals(groupId))return item;
+        for(CategoryModel.Group item:CategoryPreferences.load(this).options)if(item.id.equals(groupId))return item;
         return null;
     }
     private void editCategory(CategoryModel.Group category){
@@ -395,6 +397,9 @@ public final class SettingsActivity extends Activity {
         CategoryModel settings=CategoryPreferences.load(this);CategoryModel.Group group=currentGroup();
         Map<String,String> apps=visibleSources();
         if(page==Page.APPS)hint("Только приложения с видимыми уведомлениями на момент открытия. Назначения сохраняются после исчезновения уведомлений.");
+        else if(group.standalone())hint(page==Page.ADD_APP?
+                "Выберите приложение. Его уведомления будут собраны в отдельную стопку под группами.":
+                "У каждого приложения своя стопка под группами. Нажмите на приложение, чтобы вернуть его в группу.");
         else if(page==Page.ADD_APP)hint("Выберите приложение. Все его уведомления перейдут в «"+group.name+"».");
         else hint("Здесь только приложения с видимыми уведомлениями. Нажмите на приложение, чтобы изменить группу.");
         boolean empty=true;
@@ -403,7 +408,7 @@ public final class SettingsActivity extends Activity {
             if(page==Page.GROUP&&!assigned.id.equals(groupId)||page==Page.ADD_APP&&assigned.id.equals(groupId))continue;
             if(empty){section("");empty=false;}
             String name=apps.get(key);
-            entry(name,page==Page.GROUP?"":assigned.name,()->{
+            entry(name,page==Page.GROUP?"":assigned.label(),()->{
                 if(page==Page.ADD_APP){
                     CategoryPreferences.save(this,CategoryPreferences.load(this).withAssignment(key,groupId));back();
                 }else CategoryPicker.show(this,key,name,updated->redraw());

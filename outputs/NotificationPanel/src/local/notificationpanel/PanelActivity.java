@@ -16,7 +16,6 @@ import local.notificationpanel.NotificationPolicy.Entry;
 
 public class PanelActivity extends Activity {
     private static final int BG=PanelColors.BACKGROUND, CARD=PanelColors.SURFACE, TEXT=PanelColors.TEXT, MUTED=PanelColors.MUTED, BLUE=PanelColors.ACCENT;
-    private static final String CATEGORY_PREFIX="category:";
     private SharedPreferences prefs;
     private CategoryModel categories;
     private LinearLayout root, list;
@@ -141,7 +140,7 @@ public class PanelActivity extends Activity {
         }
     }
     private String categoryKey(Entry entry){
-        return CATEGORY_PREFIX+categories.groupFor(CategoryPreferences.sourceKey(entry.sbn)).id;
+        return categories.displayKey(CategoryPreferences.sourceKey(entry.sbn),entry.appKey());
     }
     private void openListenerAccess(){
         try{startActivity(new Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS));}
@@ -263,14 +262,7 @@ public class PanelActivity extends Activity {
         List<Entry> entries=NotificationPolicy.entries(this,snapshot);
         boolean byCategory=categorized();
         LinkedHashMap<String,List<Entry>> groups=byCategory?Grouping.group(entries,this::categoryKey):Grouping.group(entries);
-        if(byCategory){
-            LinkedHashMap<String,List<Entry>> ordered=new LinkedHashMap<>();
-            for(CategoryModel.Group category:categories.groups){
-                String key=CATEGORY_PREFIX+category.id;
-                if(groups.containsKey(key))ordered.put(key,groups.get(key));
-            }
-            groups=ordered;
-        }
+        if(byCategory)groups=categories.ordered(groups);
         long swipeNow=SystemClock.uptimeMillis();
         long swipeExpiry=pendingSwipe.update(snapshot,swipeNow);
         handler.removeCallbacks(refreshAfterSwipe);
@@ -311,8 +303,12 @@ public class PanelActivity extends Activity {
         }
         clearTargets=targets;
         clearAll.setVisibility(targets.isEmpty()?View.GONE:View.VISIBLE);
-        groupList.setContentDescription(count+" "+plural(count,"уведомление","уведомления","уведомлений")+" · "+groups.size()+" "+
-                (byCategory?plural(groups.size(),"группа","группы","групп"):plural(groups.size(),"приложение","приложения","приложений")));
+        int sections=0;for(String key:keys)if(CategoryModel.isCategoryKey(key))sections++;
+        int apps=groups.size()-sections;
+        String description=count+" "+plural(count,"уведомление","уведомления","уведомлений");
+        if(sections>0)description+=" · "+sections+" "+plural(sections,"группа","группы","групп");
+        if(apps>0)description+=" · "+apps+" "+plural(apps,"приложение","приложения","приложений")+(byCategory?" без раздела":"");
+        groupList.setContentDescription(description);
         groupAdapter.update(groups,focus);
     }
     private String categoryFocus(Map<String,List<Entry>> groups,String source){
@@ -336,7 +332,7 @@ public class PanelActivity extends Activity {
             String key=keys.get(p);List<Entry> entries=data.get(key);CachedCard cached=cache.get(key);
             if(cached==null||!cached.same(key,entries)){
                 int previousHeight=key.equals(motionGroup)?motionHeight:0;
-                cached=new CachedCard();cached.entries=new ArrayList<>(entries);cached.open=expanded.contains(key);cached.limit=showAll.getOrDefault(key,prefs.getInt("rows",3));cached.view=categorized()?categoryCard(key,entries):appCard(key,entries);cache.put(key,cached);
+                cached=new CachedCard();cached.entries=new ArrayList<>(entries);cached.open=expanded.contains(key);cached.limit=showAll.getOrDefault(key,prefs.getInt("rows",3));cached.view=CategoryModel.isCategoryKey(key)?categoryCard(key,entries):appCard(key,entries);cache.put(key,cached);
                 if(key.equals(motionGroup)){
                     motionGroup=null;
                     if(previousHeight>0&&android.animation.ValueAnimator.areAnimatorsEnabled())cached.view=new GroupMotionLayout(PanelActivity.this,cached.view,previousHeight,cached.open);
@@ -419,6 +415,7 @@ public class PanelActivity extends Activity {
             c.setContentDescription(appName(first.sbn)+", "+entries.size()+" "+plural(entries.size(),"уведомление","уведомления","уведомлений")+". "+subject+". "+snippet+". Раскрыть");
             return swipeStack(stack,key,entries,null);
         }
+        addCollapseIndicator(header);
         int max=showAll.getOrDefault(key,prefs.getInt("rows",3));
         for(int i=0;i<Math.min(entries.size(),max);i++) child(c,entries.get(i));
         if(entries.size()>max)c.addView(button("Ещё "+(entries.size()-max),()->{groupAdapter.prepareMotion(key);showAll.put(key,max+10);render();}));
@@ -446,7 +443,7 @@ public class PanelActivity extends Activity {
             FrameLayout.LayoutParams lp=new FrameLayout.LayoutParams(-1,dp(25),Gravity.BOTTOM);
             lp.setMargins(dp(i*8),0,dp(i*8),dp((layers-i)*4));stack.addView(layer,lp);
         }
-        LinearLayout c=column();c.setPadding(dp(12),dp(6),dp(12),dp(8));
+        LinearLayout c=column();c.setPadding(dp(12),open?0:dp(6),dp(12),dp(8));
         c.setBackground(PanelGlass.card(glassTint,dp(20),dp(1)));
         FrameLayout.LayoutParams cp=new FrameLayout.LayoutParams(-1,-2);
         cp.bottomMargin=dp(layers*4);stack.addView(c,cp);
@@ -519,6 +516,7 @@ public class PanelActivity extends Activity {
         }
         header.setTag("group:"+key);header.setContentDescription(description+", свернуть");
         header.setFocusable(true);header.setOnClickListener(v->toggle.run());
+        addCollapseIndicator(header);
         int max=showAll.getOrDefault(key,prefs.getInt("rows",3));
         for(int i=0;i<Math.min(entries.size(),max);i++)child(c,entries.get(i),true);
         if(entries.size()>max)c.addView(button("Ещё "+(entries.size()-max),()->{
@@ -554,71 +552,75 @@ public class PanelActivity extends Activity {
     }
     private void child(LinearLayout parent,Entry e){child(parent,e,false);}
     private void child(LinearLayout parent,Entry e,boolean showSource){
-        if(showSource){
-            LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,-2);lp.bottomMargin=dp(6);
-            LinearLayout card=column();card.setPadding(dp(9),dp(7),dp(9),dp(2));
-            card.setBackground(PanelGlass.card(glassTint,dp(13),dp(1)));parent.addView(card,lp);parent=card;
-        }
         LinearLayout content=e.sbn.isClearable()?new SwipeDismissLayout(this,()->{
             if(!current(e)||!NotificationBridge.dismiss(e.key()))return false;
             hideWhileSwipeSettles(Collections.singletonList(e.sbn));
             return true;
         }):column();
-        parent.addView(content,new LinearLayout.LayoutParams(-1,-2));parent=content;
-        if(showSource){
-            LinearLayout source=new LinearLayout(this);source.setGravity(Gravity.CENTER_VERTICAL);
-            try{
-                ImageView icon=new ImageView(this);
-                icon.setImageDrawable(SmsSource.owns(e.sbn)?getDrawable(R.drawable.ic_sms):SpletaSource.owns(e.sbn)?getDrawable(R.drawable.ic_spleta):appIcon(e.sbn.getPackageName()));
-                icon.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
-                LinearLayout.LayoutParams ip=new LinearLayout.LayoutParams(dp(20),dp(20));ip.rightMargin=dp(7);source.addView(icon,ip);
-            }catch(Exception ignored){}
-            TextView app=cardText(appName(e.sbn),12,MUTED);app.setMaxLines(1);app.setEllipsize(android.text.TextUtils.TruncateAt.END);
-            source.addView(app,new LinearLayout.LayoutParams(0,-2,1));parent.addView(source);
-        }else{
-            View line=new View(this);line.setBackgroundColor(PanelColors.DIVIDER);LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,dp(1));lp.topMargin=dp(2);lp.bottomMargin=dp(2);parent.addView(line,lp);
-        }
-        LinearLayout headingRow=new LinearLayout(this);headingRow.setGravity(Gravity.CENTER_VERTICAL);
-        TextView t=cardText(title(e),15,TEXT);t.setTypeface(Typeface.create("sans-serif-medium",0));t.setTag("title:"+e.key());t.setMaxLines(1);t.setEllipsize(android.text.TextUtils.TruncateAt.END);headingRow.addView(t,new LinearLayout.LayoutParams(0,-2,1));
-        TextView at=cardText(android.text.format.DateFormat.getTimeFormat(this).format(new Date(e.time())),11,MUTED);at.setPadding(dp(8),0,0,0);headingRow.addView(at);parent.addView(headingRow);
-        TextView b=cardText(body(e.n),14,PanelColors.BODY);b.setMaxLines(2);b.setEllipsize(android.text.TextUtils.TruncateAt.END);parent.addView(b);
+        content.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        parent.addView(content,new LinearLayout.LayoutParams(-1,-2));
+        View line=new View(this);line.setBackgroundColor(PanelColors.DIVIDER);
+        content.addView(line,new LinearLayout.LayoutParams(-1,dp(1)));
 
-        LinearLayout actions=new LinearLayout(this);actions.setGravity(Gravity.CENTER_VERTICAL);parent.addView(actions);
-        if(e.n.contentIntent!=null||SmsSource.owns(e.sbn)||LocalNotifications.owns(e.sbn)){Button open=compactAction("Открыть",()->open(e));open.setTag("open:"+e.key());LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(0,-2,1);p.rightMargin=dp(7);actions.addView(open,p);}
-        final Notification.Action readAction=findReadAction(e.n);
-        int panelWidth=root.getLayoutParams().width>0?root.getLayoutParams().width:dp(getResources().getConfiguration().screenWidthDp);
-        int room=panelWidth-root.getPaddingLeft()-root.getPaddingRight()-dp(showSource?110:86);
-        boolean inlineRead=false;
-        if(readAction!=null){
-            Button read=compactAction("Отметить прочитанным",()->action(e,readAction));
-            int need=(int)Math.ceil(read.getPaint().measureText(read.getText().toString()))+dp(24);
-            inlineRead=room>=(actions.getChildCount()==0?need:need*2);
-            if(inlineRead){
-                read.setTag("read:"+e.key());
-                LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,-2,1);lp.rightMargin=dp(7);actions.addView(read,lp);
-            }
+        CompactRow row=new CompactRow(this);
+        content.addView(row,new LinearLayout.LayoutParams(-1,-2));
+        row.setBackground(new android.graphics.drawable.RippleDrawable(android.content.res.ColorStateList.valueOf(PanelColors.RIPPLE),null,shape(Color.WHITE,10)));
+        String app=appName(e.sbn),subject=title(e);
+        String time=android.text.format.DateFormat.getTimeFormat(this).format(new Date(e.time()));
+        boolean canOpen=e.n.contentIntent!=null||SmsSource.owns(e.sbn)||LocalNotifications.owns(e.sbn);
+        row.setTag((canOpen?"open:":"detail:")+e.key());
+        row.setFocusable(true);
+        row.setOnClickListener(v->{if(canOpen)open(e);else showText(e);});
+        row.setScreenReaderFocusable(true);
+
+        LinearLayout heading=new LinearLayout(this);heading.setGravity(Gravity.CENTER_VERTICAL);
+        heading.setBaselineAligned(false);
+        row.addView(heading,new LinearLayout.LayoutParams(-1,-2));
+        if(showSource){
+            ImageView icon=new ImageView(this);
+            try{icon.setImageDrawable(SmsSource.owns(e.sbn)?getDrawable(R.drawable.ic_sms):SpletaSource.owns(e.sbn)?getDrawable(R.drawable.ic_spleta):appIcon(e.sbn.getPackageName()));}
+            catch(Exception unavailable){icon.setImageResource(R.drawable.ic_panel);}
+            icon.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+            LinearLayout.LayoutParams ip=new LinearLayout.LayoutParams(dp(20),dp(20));
+            ip.setMarginEnd(dp(8));ip.topMargin=dp(6);heading.addView(icon,ip);
         }
-        actions.setGravity(Gravity.END|Gravity.CENTER_VERTICAL);
-        final Notification.Action shown=inlineRead?readAction:null;
-        ImageButton more=iconButton(R.drawable.ic_more,"Другие действия: "+title(e),()->showActions(e,shown));
-        more.setTag("more:"+e.key());actions.addView(more,new LinearLayout.LayoutParams(dp(48),dp(48)));
+        TextView sender=cardText(subject,15,TEXT);sender.setTypeface(Typeface.create("sans-serif-medium",0));
+        sender.setMaxLines(1);sender.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        TextView source=showSource&&!subject.equals(app)?cardText(app,12,MUTED):null;
+        if(source!=null)source.setMaxLines(1);
+        CompactRow.Caption caption=new CompactRow.Caption(this,sender,source,dp(8));
+        caption.setPadding(0,dp(6),0,0);
+        heading.addView(caption,new LinearLayout.LayoutParams(0,-2,1));
+        TextView at=cardText(time,11,MUTED);at.setPaddingRelative(dp(6),dp(6),0,0);at.setMaxLines(1);
+        heading.addView(at,new LinearLayout.LayoutParams(-2,-2));
+        ImageButton more=iconButton(R.drawable.ic_more,"Другие действия: "+subject,()->showActions(e));
+        more.setPadding(dp(12),dp(15),dp(12),dp(9));more.setTag("more:"+e.key());
+        heading.addView(more,new LinearLayout.LayoutParams(dp(48),dp(48)));
+
+        // The text starts below the menu's whole hit area, not underneath its right edge.
+        TextView message=cardText(body(e.n),14,PanelColors.BODY);
+        message.setPadding(0,0,0,dp(8));message.setMaxLines(2);
+        message.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        row.addView(message,new LinearLayout.LayoutParams(-1,-2));
+        row.setContentDescription((showSource&&!subject.equals(app)?app+", ":"")+subject+", "+time+". "+message.getText()+". "+(canOpen?"Открыть":"Подробнее"));
     }
-    private void showActions(Entry e,Notification.Action inlineRead){
+    private void showText(Entry e){
+        if(!current(e))return;
+        boolean hidden=CategoryPreview.redacted(e.n);
+        String explanation="Вместо сообщения Шторка получила пометку о конфиденциальности. Android может показывать текст в системной шторке, но скрывать его от других приложений.\n\nПосмотрите сообщение в «"+appName(e.sbn)+"» или в системной шторке Android.";
+        new PanelDialog.Builder(this).setTitle(hidden?"Почему текст скрыт?":title(e))
+                .setMessage(hidden?explanation:body(e.n)).setPositiveButton("Закрыть",null).show();
+    }
+    private void showActions(Entry e){
         if(!current(e))return;
         List<String> labels=new ArrayList<>();List<Runnable> callbacks=new ArrayList<>();
         if(e.n.actions!=null)for(Notification.Action a:e.n.actions){
-            if(a==null||a.actionIntent==null||a==inlineRead)continue;
+            if(a==null||a.actionIntent==null)continue;
             labels.add(isReadAction(a)?"Отметить прочитанным":String.valueOf(a.title));
             callbacks.add(()->action(e,a));
         }
-        if(CategoryPreview.redacted(e.n)){
-            labels.add("Почему текст скрыт?");callbacks.add(()->new PanelDialog.Builder(this).setTitle("Почему текст скрыт?")
-                    .setMessage("Вместо сообщения Шторка получила пометку о конфиденциальности. Android может показывать текст в системной шторке, но скрывать его от других приложений.\n\nПосмотрите сообщение в «"+appName(e.sbn)+"» или в системной шторке Android.")
-                    .setPositiveButton("Закрыть",null).show());
-        }else{
-            labels.add("Показать весь текст");callbacks.add(()->new PanelDialog.Builder(this).setTitle(title(e))
-                    .setMessage(body(e.n)).setPositiveButton("Закрыть",null).show());
-        }
+        labels.add(CategoryPreview.redacted(e.n)?"Почему текст скрыт?":"Показать весь текст");
+        callbacks.add(()->showText(e));
         labels.add("Диагностика уведомления");callbacks.add(()->showReport(e));
         int groupRow=labels.size();labels.add("Группа приложения");callbacks.add(()->assignCategory(e));
         int destructive=-1;
@@ -627,7 +629,7 @@ public class PanelActivity extends Activity {
             labels.add(SmsSource.owns(e.sbn)||SpletaSource.owns(e.sbn)?"Скрыть в Шторке…":"Убрать уведомление…");
             callbacks.add(()->confirmDismiss(e));
         }
-        String group=categories.groupFor(CategoryPreferences.sourceKey(e.sbn)).name;
+        String group=categories.groupFor(CategoryPreferences.sourceKey(e.sbn)).label();
         new PanelDialog.Builder(this).setTitle(appName(e.sbn)).setMessage(title(e)+" · "+
                 android.text.format.DateFormat.getTimeFormat(this).format(new Date(e.time())))
                 .setItemDetail(groupRow,group).setDestructiveItem(destructive)
@@ -706,13 +708,15 @@ public class PanelActivity extends Activity {
             reloadCategories();
             if(updated.enabled)requestedGroup=entry.app;
             render();
-            toast("Группа: "+updated.groupFor(key).name+(updated.enabled?"":" · применяется в режиме «По группам»"));
+            CategoryModel.Group target=updated.groupFor(key);
+            String result=target.standalone()?"Без раздела · отдельная стопка":"Группа: "+target.label();
+            toast(result+(updated.enabled?"":" · применяется в режиме «По группам»"));
         });
     }
-    private Button compactAction(String label,Runnable action){
-        Button b=button(label,action);b.setPadding(dp(10),dp(7),dp(10),dp(7));
-        android.graphics.drawable.Drawable fill=new android.graphics.drawable.InsetDrawable(shape(PanelColors.BUTTON,12),0,dp(7),0,dp(7));
-        b.setBackground(new android.graphics.drawable.RippleDrawable(android.content.res.ColorStateList.valueOf(PanelColors.RIPPLE),fill,null));return b;
+    private void addCollapseIndicator(LinearLayout header){
+        ImageView arrow=new ImageView(this);arrow.setImageResource(R.drawable.ic_expand_less);
+        arrow.setColorFilter(MUTED);arrow.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        header.addView(arrow,new LinearLayout.LayoutParams(dp(36),dp(24)));
     }
     private boolean isReadAction(Notification.Action a){
         if(a==null||a.actionIntent==null||(a.getRemoteInputs()!=null&&a.getRemoteInputs().length>0))return false;
@@ -721,7 +725,6 @@ public class PanelActivity extends Activity {
         String label=String.valueOf(a.title).trim().toLowerCase(Locale.ROOT).replace("ё","е");
         return Arrays.asList("прочитано","прочитать","пометить прочитанным","пометить как прочитанное","пометить как прочитанные","отметить как прочитанное","отметить прочитанным","mark as read","mark read").contains(label);
     }
-    private Notification.Action findReadAction(Notification n){if(n.actions!=null)for(Notification.Action a:n.actions)if(isReadAction(a))return a;return null;}
     private boolean current(Entry e){if(!visible||!access()||!unlocked()||(!NotificationBridge.connected()&&!SpletaSource.owns(e.sbn)&&!SmsSource.owns(e.sbn)&&!LocalNotifications.owns(e.sbn))||!NotificationBridge.isCurrent(e.sbn)){toast("Уведомление изменилось или уже недоступно. Откройте его заново.");return false;}return true;}
     private boolean send(PendingIntent pi,Intent fill){
         try{

@@ -9,7 +9,9 @@ import java.util.Map;
 /** Immutable grouping settings, independent of Android and notification content. */
 final class CategoryModel {
     static final String MESSAGES="messages", MAIL="mail", PURCHASES="purchases", OTHER="other";
-    static final String CUSTOM_PREFIX="custom:";
+    static final String CUSTOM_PREFIX="custom:", STANDALONE="standalone";
+    private static final String CATEGORY_PREFIX="category:";
+    static final Group STANDALONE_OPTION=new Group(STANDALONE,"Без раздела");
     static final int MAX_NAME=32;
     private static final Group MESSAGES_GROUP=new Group(MESSAGES,"Сообщения");
     private static final Group MAIL_GROUP=new Group(MAIL,"Почта");
@@ -20,10 +22,13 @@ final class CategoryModel {
         final String id, name;
         Group(String id,String name){this.id=id;this.name=name;}
         boolean custom(){return isCustomId(id);}
+        boolean standalone(){return STANDALONE.equals(id);}
+        // Pre-existing custom groups can have the same name as the new option.
+        String label(){return custom()&&name.equalsIgnoreCase(STANDALONE_OPTION.name)?"Группа «"+name+"»":name;}
     }
 
     final boolean enabled;
-    final List<Group> groups;
+    final List<Group> groups,options;
     final List<Group> customGroups;
     final Map<String,String> assignments;
     private final Map<String,Group> byId;
@@ -43,8 +48,12 @@ final class CategoryModel {
             accepted.add(normalized);
         }
         known.put(OTHER,OTHER_GROUP);
-        byId=Collections.unmodifiableMap(known);
         groups=Collections.unmodifiableList(new ArrayList<>(known.values()));
+        List<Group> choices=new ArrayList<>(groups);
+        choices.add(0,STANDALONE_OPTION);
+        options=Collections.unmodifiableList(choices);
+        known.put(STANDALONE,STANDALONE_OPTION);
+        byId=Collections.unmodifiableMap(known);
         customGroups=Collections.unmodifiableList(accepted);
         Map<String,String> apps=new LinkedHashMap<>();
         for(Map.Entry<String,String> entry:assignments.entrySet()){
@@ -55,6 +64,22 @@ final class CategoryModel {
     }
 
     Group groupFor(String sourceKey){return byId.getOrDefault(assignments.get(sourceKey),OTHER_GROUP);}
+    String displayKey(String sourceKey,String appKey){
+        Group target=groupFor(sourceKey);
+        return !enabled||target.standalone()?appKey:CATEGORY_PREFIX+target.id;
+    }
+    static boolean isCategoryKey(String key){return key.startsWith(CATEGORY_PREFIX);}
+    // Grouping already sorted the input newest first. Only the sections have a fixed order.
+    <T> LinkedHashMap<String,T> ordered(LinkedHashMap<String,T> input){
+        LinkedHashMap<String,T> result=new LinkedHashMap<>();
+        for(Group group:groups){
+            String key=CATEGORY_PREFIX+group.id;
+            if(input.containsKey(key))result.put(key,input.get(key));
+        }
+        for(Map.Entry<String,T> entry:input.entrySet())if(!isCategoryKey(entry.getKey()))
+            result.put(entry.getKey(),entry.getValue());
+        return result;
+    }
     CategoryModel withEnabled(boolean enabled){return new CategoryModel(enabled,customGroups,assignments);}
     CategoryModel withAssignment(String source,String id){
         if(source==null||source.isEmpty()||!byId.containsKey(id))return this;
@@ -63,7 +88,7 @@ final class CategoryModel {
         return new CategoryModel(enabled,customGroups,apps);
     }
 
-    boolean canName(String value,String id){return validName(cleanName(value),id,groups);}
+    boolean canName(String value,String id){return validName(cleanName(value),id,options);}
     CategoryModel withCustomGroup(String id,String value){
         if(!isCustomId(id)||!canName(value,id))return this;
         List<Group> custom=new ArrayList<>(customGroups);

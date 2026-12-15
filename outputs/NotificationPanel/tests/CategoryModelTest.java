@@ -38,6 +38,27 @@ public final class CategoryModelTest {
         CategoryModel loaded=new CategoryModel(true,Arrays.asList(new CategoryModel.Group(CategoryModel.MAIL,"Fake"),
                 new CategoryModel.Group("custom:bad","Остальные")),stale);
         check(loaded.groupFor("a").id.equals(CategoryModel.OTHER)&&loaded.groupFor("b").id.equals(CategoryModel.PURCHASES),"discard malformed groups and stale assignments");
-        System.out.println("PASS CategoryModel: defaults, order, assignments, mode, rename, delete, invalid settings");
+        CategoryModel mixed=configured.withAssignment("chat.app",CategoryModel.STANDALONE)
+                .withAssignment("source:spleta",CategoryModel.STANDALONE);
+        check(mixed.options.get(0).standalone()&&!ids(mixed).contains(CategoryModel.STANDALONE),"standalone is a choice, not a section");
+        String personal="UserHandle{0}:chat.app",profile="UserHandle{10}:chat.app";
+        String personalKey=mixed.displayKey("chat.app",personal),profileKey=mixed.displayKey("chat.app",profile);
+        check(personal.equals(personalKey)&&profile.equals(profileKey),"preserve independent app/profile stacks");
+        check(!CategoryModel.isCategoryKey(personalKey)&&CategoryModel.isCategoryKey(mixed.displayKey("source:sms","sms")),"choose app or category card");
+        LinkedHashMap<String,String> feed=new LinkedHashMap<>();
+        feed.put(profileKey,"newest app");feed.put(mixed.displayKey("other.app","other.app"),"other");
+        feed.put(mixed.displayKey("test.app","test.app"),"work");feed.put(personalKey,"older app");
+        feed.put(mixed.displayKey("source:sms","sms"),"messages");feed.put(mixed.displayKey("source:spleta","portal"),"portal");
+        check(new ArrayList<>(mixed.ordered(feed).values()).equals(Arrays.asList("messages","work","other","newest app","older app","portal")),"nonempty sections, then standalone apps in recency order");
+        feed.keySet().removeIf(CategoryModel::isCategoryKey);
+        check(mixed.ordered(feed).size()==3&&mixed.ordered(feed).equals(feed),"standalone-only feed remains visible");
+        CategoryModel restored=new CategoryModel(true,mixed.customGroups,mixed.assignments).withEnabled(false).withEnabled(true).withoutCustomGroup(work);
+        check(restored.groupFor("chat.app").standalone()&&restored.groupFor("test.app").id.equals(CategoryModel.OTHER),"reload, toggle and delete keep standalone distinct from fallback");
+        check(!restored.withAssignment("chat.app",CategoryModel.OTHER).assignments.containsKey("chat.app"),"return to Other");
+        check(restored.withAssignment("chat.app",CategoryModel.MAIL).displayKey("chat.app",personal).equals("category:mail"),"return to section");
+        check(!restored.canName("Без раздела",work),"reserve new assignment label");
+        CategoryModel legacy=new CategoryModel(true,Arrays.asList(new CategoryModel.Group(work,"Без раздела")),mixed.assignments);
+        check(legacy.groupFor("test.app").custom()&&!legacy.groupFor("test.app").label().equals(legacy.groupFor("chat.app").label()),"keep legacy name and distinguish choices");
+        System.out.println("PASS CategoryModel: defaults, assignments, standalone stacks, ordering, profiles, reload, legacy groups");
     }
 }

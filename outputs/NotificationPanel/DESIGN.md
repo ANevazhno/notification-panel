@@ -1,5 +1,13 @@
 # Notification panel design
 
+## 0.11.33 — compact expanded groups
+
+Use one glass surface and inset horizontal dividers inside expanded categories and app stacks. Only a cross-app category needs source icons and labels on each row. Omit a duplicate or non-fitting app label before truncating a sender, keeping the source accessible. Reserve 48 dp for the overflow control and keep the two-line message below it at full width. Tapping the row invokes the existing open action if available, otherwise shows notification details. Real read/reply actions live in the menu. A drag beyond touch slop cancels taps on the row and its nested overflow control. A whole-category swipe is still disallowed. The folded card, filters and widget are unchanged. The comparison drawing is a concept, not device measurements.
+
+## 0.11.32 — standalone apps in category mode
+
+«Без раздела» is an explicit per-source assignment, not a new category. In category mode, show nonempty sections in their existing order, then independent app/profile stacks newest first. Keep native stack actions, filters, preview, widget targeting and app identity. Unassigned sources and deleted category assignments still fall back to «Остальные». Switching to app mode does not delete assignments. A legacy custom group named «Без раздела» remains a normal group with its original ID.
+
 ## 0.11.31 — user-controlled notification diagnostics
 
 The per-card ⋯ menu shows field states, number of current messages, source and preview outcome. The only recognized package labels exported are Telegram and MAX; all other native packages use a generic label. No names, titles, text, IDs, exception messages or action tokens enter the report. For new local copies, keep the original field flags and count only in memory on the matching record. Missing original data is explicitly unknown. Export requires a user action: copy the previewed plain text or create one UTF-8 document with Android's system picker. The chosen provider controls cloud sync. No cloud credentials, unattended upload, direct network request, background report queue or broad storage permissions.
