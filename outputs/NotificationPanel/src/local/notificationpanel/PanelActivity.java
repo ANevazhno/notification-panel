@@ -356,12 +356,12 @@ public class PanelActivity extends Activity {
         FrameLayout.LayoutParams cp=new FrameLayout.LayoutParams(-1,-2);
         cp.bottomMargin=dp(layers*4);stack.addView(c,cp);
         LinearLayout header=new LinearLayout(this);header.setGravity(Gravity.CENTER_VERTICAL);
-        header.setMinimumHeight(dp(open?48:32));
+        header.setMinimumHeight(dp(open?48:28));
         ImageView icon=new ImageView(this);icon.setImageResource(categoryIcon(category.id));
         icon.setBackground(shape(PanelColors.BADGE,7));icon.setPadding(dp(4),dp(4),dp(4),dp(4));
         icon.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
         LinearLayout.LayoutParams ip=new LinearLayout.LayoutParams(dp(26),dp(26));ip.rightMargin=dp(10);header.addView(icon,ip);
-        TextView label=cardText(category.name,16,TEXT);label.setTypeface(Typeface.create("sans-serif-medium",0));
+        TextView label=cardText(category.name,14,TEXT);label.setTypeface(Typeface.create("sans-serif-medium",0));
         label.setMaxLines(1);label.setEllipsize(android.text.TextUtils.TruncateAt.END);
         header.addView(label,new LinearLayout.LayoutParams(0,-2,1));
         TextView badge=cardText(String.valueOf(entries.size()),13,MUTED);badge.setPadding(dp(8),0,dp(3),0);header.addView(badge);
@@ -374,9 +374,17 @@ public class PanelActivity extends Activity {
         };
         c.addView(header);
         if(!open){
-            String preview=appName(first.sbn)+" · "+title(first.n);
-            TextView latest=cardText(preview,14,PanelColors.BODY);latest.setMaxLines(2);
-            latest.setEllipsize(android.text.TextUtils.TruncateAt.END);latest.setPadding(0,dp(5),0,dp(2));c.addView(latest);
+            String subject=title(first.n);
+            String preview=appName(first.sbn)+" · "+subject;
+            TextView latest=cardText(preview,14,TEXT);latest.setSingleLine(true);
+            latest.setEllipsize(android.text.TextUtils.TruncateAt.END);latest.setPadding(0,dp(3),0,dp(1));c.addView(latest);
+            String message=body(first.n).trim();
+            boolean showMessage=!message.isEmpty()&&!message.equals(subject.trim());
+            if(showMessage){
+                TextView snippet=cardText(message,14,PanelColors.BODY);snippet.setSingleLine(true);
+                snippet.setEllipsize(android.text.TextUtils.TruncateAt.END);
+                snippet.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);c.addView(snippet);
+            }
             Set<String> seen=new HashSet<>();seen.add(first.app);
             List<String> others=new ArrayList<>();int extra=0;
             for(Entry item:entries)if(seen.add(item.app)){
@@ -384,11 +392,12 @@ public class PanelActivity extends Activity {
             }
             String sources=others.isEmpty()?"":"Ещё: "+android.text.TextUtils.join(", ",others)+(extra>0?" +"+extra:"");
             if(!sources.isEmpty()){
-                TextView text=cardText(sources,12,MUTED);text.setMaxLines(1);
-                text.setEllipsize(android.text.TextUtils.TruncateAt.END);c.addView(text);
+                TextView text=cardText(sources,11,MUTED);text.setMaxLines(1);
+                text.setEllipsize(android.text.TextUtils.TruncateAt.END);
+                text.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);c.addView(text);
             }
-            c.setMinimumHeight(dp(83));c.setTag("group:"+key);c.setFocusable(true);
-            c.setContentDescription(description+". "+preview+(sources.isEmpty()?"":". "+sources)+". Раскрыть");
+            c.setTag("group:"+key);c.setFocusable(true);
+            c.setContentDescription(description+". "+preview+(showMessage?". "+message:"")+(sources.isEmpty()?"":". "+sources)+". Раскрыть");
             header.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
             latest.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
             c.setOnClickListener(v->toggle.run());
