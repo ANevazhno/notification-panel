@@ -53,8 +53,13 @@ jobs:
           done | sort -V | tail -1)
           [[ -n "$sdk_tools" ]]
           step='APK signature verification'
-          cert=$("$sdk_tools/apksigner" verify --print-certs "$apk" | awk '/^Signer #1 certificate SHA-256 digest: / {print $NF}')
-          [[ "$cert" == 0acfc4f12d2aca340d9069df2e83f0e18a25f8af782429e74980c3d01e2745fe ]]
+          report=$("$sdk_tools/apksigner" verify --verbose --print-certs "$apk")
+          cert=$(printf '%s\n' "$report" | awk 'tolower($0) ~ /signer.*certificate sha-256 digest:/ {gsub(/[^a-fA-F0-9]/,"",$NF); print tolower($NF)}' | sort -u)
+          if [[ "$cert" != 0acfc4f12d2aca340d9069df2e83f0e18a25f8af782429e74980c3d01e2745fe ]]; then
+            printf '%s\n' "$report"
+            echo '::error::The APK signing certificate did not match the project signing certificate.'
+            exit 1
+          fi
           step='signed APK package and version'
           code=$(jq -er .versionCode .ota/latest.json)
           badging=$("$sdk_tools/aapt2" dump badging "$apk")
