@@ -72,6 +72,7 @@ public class PanelActivity extends Activity {
     }};
     @Override public void onCreate(Bundle b){
         super.onCreate(b);
+        if(b!=null)pendingReport=b.getString("reportToSave");
         weather=new WeatherController(this,this::updateWeather);
         requestedGroup=getIntent().getStringExtra(PanelWidget.GROUP);
         getWindow().setStatusBarColor(BG); getWindow().setNavigationBarColor(BG);
@@ -404,7 +405,7 @@ public class PanelActivity extends Activity {
         header.setOnClickListener(v->{groupAdapter.prepareMotion(key);if(open){expanded.remove(key);showAll.remove(key);}else{expanded.add(key);openedAt.put(key,SystemClock.elapsedRealtime());}render();});c.addView(header);
         if(!open){
             String subject=title(first.n,"");
-            String snippet=CategoryPreview.text(first.n,body(first.n)).trim();
+            String snippet=CategoryPreview.preview(first.n);
             if(!subject.isEmpty()&&!subject.equals(appName(first.sbn))){
                 TextView preview=cardText(subject,15,TEXT);preview.setTypeface(Typeface.create("sans-serif-medium",0));
                 preview.setMaxLines(1);preview.setEllipsize(android.text.TextUtils.TruncateAt.END);c.addView(preview);
@@ -490,7 +491,7 @@ public class PanelActivity extends Activity {
                 source.setEllipsize(android.text.TextUtils.TruncateAt.END);source.setPadding(dp(8),0,0,0);heading.addView(source);
             }
             c.addView(heading);
-            String message=CategoryPreview.text(first.n,body(first.n)).trim();
+            String message=CategoryPreview.preview(first.n);
             boolean showMessage=!message.isEmpty()&&!message.equals(subject.trim());
             if(showMessage){
                 TextView snippet=cardText(message,14,PanelColors.BODY);snippet.setMaxLines(large?2:1);
@@ -548,13 +549,8 @@ public class PanelActivity extends Activity {
     }
     private String title(Entry entry){return title(entry.n,appName(entry.sbn));}
     private String body(Notification n){
-        CharSequence t=n.extras.getCharSequence(Notification.EXTRA_BIG_TEXT);
-        if(t==null||t.length()==0)t=n.extras.getCharSequence(Notification.EXTRA_TEXT);
-        if(t==null||t.length()==0){CharSequence[] lines=n.extras.getCharSequenceArray(Notification.EXTRA_TEXT_LINES);if(lines!=null)t=android.text.TextUtils.join("\n",lines);}
-        if(t==null||t.length()==0){
-            try{Parcelable[] messages=n.extras.getParcelableArray(Notification.EXTRA_MESSAGES);if(messages!=null&&messages.length>0&&messages[messages.length-1] instanceof Bundle)t=((Bundle)messages[messages.length-1]).getCharSequence("text");}catch(Exception ignored){}
-        }
-        return t==null||t.length()==0?"Содержимое недоступно или скрыто Android":t.toString();
+        String value=CategoryPreview.body(n);
+        return value.isEmpty()?"Текст не передан или скрыт Android":value;
     }
     private void child(LinearLayout parent,Entry e){child(parent,e,false);}
     private void child(LinearLayout parent,Entry e,boolean showSource){
@@ -615,8 +611,15 @@ public class PanelActivity extends Activity {
             labels.add(isReadAction(a)?"Отметить прочитанным":String.valueOf(a.title));
             callbacks.add(()->action(e,a));
         }
-        labels.add("Показать весь текст");callbacks.add(()->new PanelDialog.Builder(this).setTitle(title(e))
-                .setMessage(body(e.n)).setPositiveButton("Закрыть",null).show());
+        if(CategoryPreview.redacted(e.n)){
+            labels.add("Почему текст скрыт?");callbacks.add(()->new PanelDialog.Builder(this).setTitle("Почему текст скрыт?")
+                    .setMessage("Вместо сообщения Шторка получила пометку о конфиденциальности. Android может показывать текст в системной шторке, но скрывать его от других приложений.\n\nПосмотрите сообщение в «"+appName(e.sbn)+"» или в системной шторке Android.")
+                    .setPositiveButton("Закрыть",null).show());
+        }else{
+            labels.add("Показать весь текст");callbacks.add(()->new PanelDialog.Builder(this).setTitle(title(e))
+                    .setMessage(body(e.n)).setPositiveButton("Закрыть",null).show());
+        }
+        labels.add("Диагностика уведомления");callbacks.add(()->showReport(e));
         int groupRow=labels.size();labels.add("Группа приложения");callbacks.add(()->assignCategory(e));
         int destructive=-1;
         if(e.sbn.isClearable()){
@@ -629,6 +632,61 @@ public class PanelActivity extends Activity {
                 android.text.format.DateFormat.getTimeFormat(this).format(new Date(e.time())))
                 .setItemDetail(groupRow,group).setDestructiveItem(destructive)
                 .setItems(labels.toArray(new String[0]),(d,index)->{if(visible&&access()&&current(e))callbacks.get(index).run();}).show();
+    }
+    private static final int SAVE_REPORT=809;
+    private String pendingReport;
+    private void showReport(Entry e){
+        if(!visible||!current(e))return;
+        final String report=NotificationReport.create(e.sbn);
+        new PanelDialog.Builder(this).setTitle("Диагностика уведомления")
+                .setMessage(report+"\n\nВ отчёте нет имён, названий чатов и переписки. Для сохранения выберите папку на устройстве или в подключённом облаке.")
+                .setItems(new String[]{"Скопировать отчёт","Сохранить отчёт…"},(d,index)->{
+                    if(!visible||!current(e))return;
+                    if(index==0)copyReport(report);else saveReport(report);
+                }).show();
+    }
+    private void copyReport(String report){
+        try{
+            ClipData clip=ClipData.newPlainText("Диагностика Шторки",report);
+            PersistableBundle flags=new PersistableBundle();
+            flags.putBoolean("android.content.extra.IS_SENSITIVE",true);
+            clip.getDescription().setExtras(flags);
+            getSystemService(ClipboardManager.class).setPrimaryClip(clip);
+            if(Build.VERSION.SDK_INT<33)toast("Отчёт скопирован");
+        }catch(RuntimeException failure){toast("Не удалось скопировать отчёт");}
+    }
+    private void saveReport(String report){
+        if(pendingReport!=null){toast("Сначала завершите сохранение отчёта");return;}
+        pendingReport=report;
+        Intent picker=new Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
+                .setType("text/plain").putExtra(Intent.EXTRA_TITLE,"Shtorka-report.txt");
+        try{startActivityForResult(picker,SAVE_REPORT);}
+        catch(RuntimeException failure){pendingReport=null;toast("Не удалось открыть выбор папки. Скопируйте отчёт.");}
+    }
+    @Override protected void onSaveInstanceState(Bundle state){
+        super.onSaveInstanceState(state);
+        if(pendingReport!=null)state.putString("reportToSave",pendingReport);
+    }
+    @Override protected void onActivityResult(int request,int result,Intent data){
+        super.onActivityResult(request,result,data);
+        if(request!=SAVE_REPORT)return;
+        String report=pendingReport;pendingReport=null;
+        if(result!=RESULT_OK)return;
+        android.net.Uri uri=data==null?null:data.getData();
+        if(report==null||uri==null||!ContentResolver.SCHEME_CONTENT.equals(uri.getScheme())||!unlocked()||!access()){
+            toast("Отчёт не сохранён. Откройте диагностику заново.");return;
+        }
+        // Never block the UI while writing to a cloud-backed document provider.
+        Context app=getApplicationContext();
+        new Thread(()->{
+            try(java.io.OutputStream out=app.getContentResolver().openOutputStream(uri,"w")){
+                if(out==null)throw new java.io.IOException();
+                out.write(report.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            }catch(java.io.IOException|RuntimeException failure){
+                new Handler(Looper.getMainLooper()).post(()->Toast.makeText(app,"Не удалось сохранить отчёт. Выберите другую папку.",Toast.LENGTH_LONG).show());return;
+            }
+            new Handler(Looper.getMainLooper()).post(()->Toast.makeText(app,"Отчёт сохранён",Toast.LENGTH_SHORT).show());
+        },"save-diagnostic-report").start();
     }
     private void confirmDismiss(Entry e){
         boolean local=SmsSource.owns(e.sbn)||SpletaSource.owns(e.sbn);

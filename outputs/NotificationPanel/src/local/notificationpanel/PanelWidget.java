@@ -84,9 +84,8 @@ public final class PanelWidget extends AppWidgetProvider {
             if(!s.getUser().equals(android.os.Process.myUserHandle()))label+=" · другой профиль";
             row.setTextViewText(R.id.widget_name,label);row.setTextViewText(R.id.widget_count,String.valueOf(group.getValue().size()));
             Bundle extras=s.getNotification().extras;CharSequence title=extras.getCharSequence(Notification.EXTRA_CONVERSATION_TITLE);if(title==null)title=extras.getCharSequence(Notification.EXTRA_TITLE);
-            CharSequence body=extras.getCharSequence(Notification.EXTRA_TEXT);if(body==null)body=extras.getCharSequence(Notification.EXTRA_BIG_TEXT);
             row.setTextViewText(R.id.widget_title,title==null?"Уведомление":title.toString());
-            String preview=CategoryPreview.text(s.getNotification(),body==null?"":body.toString());
+            String preview=CategoryPreview.preview(s.getNotification());
             row.setTextViewText(R.id.widget_more,"");row.setViewVisibility(R.id.widget_more,View.GONE);
             if(group.getValue().size()>1){
                 LinkedHashSet<String> names=new LinkedHashSet<>();

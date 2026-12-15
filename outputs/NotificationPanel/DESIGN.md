@@ -1,5 +1,13 @@
 # Notification panel design
 
+## 0.11.31 — user-controlled notification diagnostics
+
+The per-card ⋯ menu shows field states, number of current messages, source and preview outcome. The only recognized package labels exported are Telegram and MAX; all other native packages use a generic label. No names, titles, text, IDs, exception messages or action tokens enter the report. For new local copies, keep the original field flags and count only in memory on the matching record. Missing original data is explicitly unknown. Export requires a user action: copy the previewed plain text or create one UTF-8 document with Android's system picker. The chosen provider controls cloud sync. No cloud credentials, unattended upload, direct network request, background report queue or broad storage permissions.
+
+## 0.11.30 — chat text and Android privacy placeholders
+
+When the current message array is missing, incomplete or has no identifiable sender, a folded preview can use the notification's own display fields. Prefer identified incoming messages when available. Do not fetch older notifications, private message stores or remote-input history. For recognized Russian/English privacy placeholders, show an explanation instead of a full-text action and keep the original in Android during automatic transfer. Matching uses a small set of exact strings, not a platform flag. It cannot recover text that was withheld by Android. Existing local copies are not rewritten.
+
 ## 0.11.28 — adjustable neutral glass
 
 Tint 4 is now «Прозрачный». The same three opacity levels as the colored tints apply to a neutral gradient, with an additional «Полная» option that removes both fill and rim. Neutral glass initially uses the shared level; its explicit choice is saved separately so switching back to a colored tint never removes that tint. Panel and settings sample share the resolver. Cards retain their contrast. Includes the 0.11.27 adaptive launcher icon.

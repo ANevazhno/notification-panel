@@ -43,7 +43,7 @@ Run $java @('-cp',$tests,'local.notificationpanel.CategoryModelTest')
 $glassTestClasspath="$tests;$classes;$AndroidJar"
 Run $javac @('-encoding','UTF-8','-classpath',$glassTestClasspath,'-d',$tests,(Join-Path $project 'tests\PanelGlassTest.java'))
 Run $java @('-cp',$glassTestClasspath,'local.notificationpanel.PanelGlassTest')
-foreach($test in @('CategoryPreviewTest','ListenerStateTest','PendingSwipeTest')){
+foreach($test in @('CategoryPreviewTest','NotificationReportTest','ListenerStateTest','PendingSwipeTest')){
     Run $javac @('-encoding','UTF-8','-classpath',$glassTestClasspath,'-d',$tests,(Join-Path $project "tests\$test.java"))
     Run $java @('-cp',$glassTestClasspath,"local.notificationpanel.$test")
 }
