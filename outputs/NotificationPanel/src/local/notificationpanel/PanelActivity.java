@@ -110,7 +110,7 @@ public class PanelActivity extends Activity {
             glassTint=tint;groupAdapter.cache.clear();renderMode=-1;
             if(music!=null)music.setBackground(PanelGlass.card(glassTint,dp(16),dp(1)));
         }
-        backdrop.setAppearance(compact,glassTint,PanelGlass.transparency(prefs.getInt(PanelGlass.TRANSPARENCY,PanelGlass.DEFAULT_TRANSPARENCY)));
+        backdrop.setAppearance(compact,glassTint,PanelGlass.savedTransparency(prefs,glassTint));
     }
     @Override public void onConfigurationChanged(android.content.res.Configuration config){super.onConfigurationChanged(config);applyPlacement(config);}
     @Override public void onResume(){super.onResume();applyPlacement(getResources().getConfiguration());visible=true;readingOrder.clear();reloadCategories();NotificationBridge.watch(observer);SpletaSource.sync(true,null);render();music.start();weather.resume();handler.post(tick);if(prefs.getBoolean("edge_pending",false)&&Settings.canDrawOverlays(this))handler.post(this::enableEdge);}
@@ -165,13 +165,14 @@ public class PanelActivity extends Activity {
                 .setPositiveButton("Подключить снова",(d,w)->requestReconnect()).show();
     }
     private void placeTool(LinearLayout parent,ImageButton tool){
-        tool.setScaleType(ImageView.ScaleType.FIT_CENTER);
-        tool.setPadding(dp(13),dp(13),dp(13),dp(13));
+        // Use the vector's own size and colors; only the clear icon has a visible disc.
+        tool.clearColorFilter();
+        tool.setScaleType(ImageView.ScaleType.CENTER);
+        tool.setPadding(0,0,0,0);
         tool.setBackground(new android.graphics.drawable.RippleDrawable(
-                android.content.res.ColorStateList.valueOf(PanelColors.RIPPLE),
-                new android.graphics.drawable.InsetDrawable(shape(0xe92a4055,22),dp(3)),
-                new android.graphics.drawable.InsetDrawable(shape(Color.WHITE,22),dp(3))));
-        LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(dp(48),dp(48));parent.addView(tool,lp);
+                android.content.res.ColorStateList.valueOf(PanelColors.RIPPLE),null,
+                new android.graphics.drawable.InsetDrawable(shape(Color.WHITE,16),dp(9))));
+        parent.addView(tool,new LinearLayout.LayoutParams(dp(48),dp(48)));
     }
     private void render(){
         if(scroll==null){
@@ -214,7 +215,7 @@ public class PanelActivity extends Activity {
         }
         updateWeather();
         // Protect text on busy wallpaper without filling the panel between cards.
-        float shadow=PanelGlass.colorless(glassTint)?dp(4):dp(2);
+        float shadow=PanelGlass.clear(glassTint)?dp(4):dp(2);
         clockLabel.setShadowLayer(shadow,0,dp(1),Color.BLACK);
         dateLabel.setShadowLayer(shadow,0,dp(1),Color.BLACK);
         weatherLabel.setShadowLayer(shadow,0,dp(1),Color.BLACK);

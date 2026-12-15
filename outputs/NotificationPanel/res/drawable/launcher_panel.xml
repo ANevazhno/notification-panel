@@ -1,0 +1,28 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="108dp" android:height="108dp"
+    android:viewportWidth="108" android:viewportHeight="108">
+    <!-- Three sheets with an increasingly pronounced pull-down fold. -->
+    <path android:pathData="M36,51H72V65Q72,69.5 68,71.5L58,76.5Q54,78.5 50,76.5L40,71.5Q36,69.5 36,65Z">
+        <aapt:attr name="android:fillColor">
+            <gradient android:startX="36" android:startY="69" android:endX="72" android:endY="69"
+                android:startColor="#547CF6" android:centerColor="#599EFF" android:endColor="#3860DF" />
+        </aapt:attr>
+    </path>
+    <path android:fillColor="#440C2A67" android:pathData="M36,51H72V64L58,70Q54,71.6 50,70L36,64Z" />
+    <path android:pathData="M31.5,43H76.5V56Q76.5,62 71,64L58,68.7Q54,70.1 50,68.7L37,64Q31.5,62 31.5,56Z">
+        <aapt:attr name="android:fillColor">
+            <gradient android:startX="33" android:startY="53" android:endX="74" android:endY="63"
+                android:startColor="#43B4F7" android:centerColor="#49DDFA" android:endColor="#1682E0" />
+        </aapt:attr>
+    </path>
+    <path android:fillColor="#44205486" android:pathData="M31.5,44H76.5V58L58,62.4Q54,63.4 50,62.4L31.5,58Z" />
+    <path android:pathData="M37,33H71Q80,33 80,42V48Q80,55 73,56.6L58,60Q54,60.9 50,60L35,56.6Q28,55 28,48V42Q28,33 37,33Z">
+        <aapt:attr name="android:fillColor">
+            <gradient android:startX="35" android:startY="32" android:endX="66" android:endY="63"
+                android:startColor="#E5FFF8" android:centerColor="#8CF1DC" android:endColor="#26CEBE" />
+        </aapt:attr>
+    </path>
+    <path android:fillColor="#70FFFFFF" android:pathData="M28,42Q28,33 37,33H71Q80,33 80,42Q79,34 71,34H37Q29,34 28,42Z" />
+    <path android:fillColor="#10354A" android:pathData="M44,45a4.5,4.5 0,1 1,-9 0a4.5,4.5 0,1 1,9 0 M52,42.5H70a2.5,2.5 0,0 1,0 5H52a2.5,2.5 0,0 1,0 -5Z" />
+</vector>

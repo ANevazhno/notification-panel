@@ -1,5 +1,9 @@
 # Notification panel design
 
+## 0.11.28 — adjustable neutral glass
+
+Tint 4 is now «Прозрачный». The same three opacity levels as the colored tints apply to a neutral gradient, with an additional «Полная» option that removes both fill and rim. Neutral glass initially uses the shared level; its explicit choice is saved separately so switching back to a colored tint never removes that tint. Panel and settings sample share the resolver. Cards retain their contrast. Includes the 0.11.27 adaptive launcher icon.
+
 ## 0.11.26 — adaptive navigation and notification hierarchy
 
 Six top-level settings destinations: groups & filters, panel & gestures, appearance, sources & access, widget, updates. Show master/detail starting at 840 dp of usable width when the font scale also fits. Navigation collapses to a stack otherwise. The positive “show” switches invert the existing hide_* settings, not the persisted values. Group assignment still uses visible entries only; filters also list inactive exclusions so that hiding an app is reversible. Samples use fictitious data, not the active feed. Colorless glass retains its unpainted panel and ignores the saved opacity until a tint is chosen again.

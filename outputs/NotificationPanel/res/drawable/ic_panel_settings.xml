@@ -1,5 +1,8 @@
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="24dp" android:height="24dp" android:viewportWidth="24" android:viewportHeight="24">
+    <!-- A fine shadow follows the strokes on light wallpaper, without a button plate. -->
+    <path android:strokeColor="#70000000" android:strokeWidth="2.9" android:strokeLineJoin="round"
+        android:pathData="M9.8,2h4.4l0.6,2.4 2,1.1 2.4,-0.6 2.2,3.8 -1.8,1.9v2.8l1.8,1.9 -2.2,3.8 -2.4,-0.6 -2,1.1 -0.6,2.4H9.8l-0.6,-2.4 -2,-1.1 -2.4,0.6 -2.2,-3.8 1.8,-1.9v-2.8L2.6,8.7l2.2,-3.8 2.4,0.6 2,-1.1z M15.5,12a3.5,3.5 0,1 1,-7 0a3.5,3.5 0,1 1,7 0" />
     <path android:strokeColor="#f5f8fd" android:strokeWidth="1.7" android:strokeLineJoin="round"
         android:pathData="M9.8,2h4.4l0.6,2.4 2,1.1 2.4,-0.6 2.2,3.8 -1.8,1.9v2.8l1.8,1.9 -2.2,3.8 -2.4,-0.6 -2,1.1 -0.6,2.4H9.8l-0.6,-2.4 -2,-1.1 -2.4,0.6 -2.2,-3.8 1.8,-1.9v-2.8L2.6,8.7l2.2,-3.8 2.4,0.6 2,-1.1z M15.5,12a3.5,3.5 0,1 1,-7 0a3.5,3.5 0,1 1,7 0" />
 </vector>

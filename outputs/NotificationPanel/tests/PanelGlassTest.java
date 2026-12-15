@@ -45,28 +45,49 @@ public final class PanelGlassTest {
     }
 
     public static void main(String[] args){
-        int clear=PanelGlass.COLORLESS;
-        check(clear==4&&PanelGlass.tint(clear)==clear,"new tint uses a stable, appended setting value");
-        check("Без цвета".equals(PanelGlass.tintLabel(clear)),"clear tint label");
+        int clear=PanelGlass.CLEAR,full=PanelGlass.FULLY_TRANSPARENT;
+        check(clear==4&&PanelGlass.tint(clear)==clear,"stored tint id retained");
+        check("Прозрачный".equals(PanelGlass.tintLabel(clear)),"clear tint label");
         check(PanelGlass.tint(-1)==PanelGlass.DEFAULT_TINT&&PanelGlass.tint(5)==PanelGlass.DEFAULT_TINT,"invalid tint falls back to default");
-        for(int transparency=0;transparency<3;transparency++){
-            check(PanelGlass.backdrop(clear,transparency,0)==null,"full-width clear glass has no fill");
-            check(PanelGlass.backdrop(clear,transparency,1)==null,"compact clear glass has no fill or rim");
-            check(PanelGlass.translucentBackdrop(clear,transparency),"clear tint overrides saved opacity");
-        }
+        check(PanelGlass.transparencyChoices(clear).length==4,"three standard levels plus full transparency");
+        check(!PanelGlass.levelKey(clear).equals(PanelGlass.TRANSPARENCY),"clear setting does not overwrite colored settings");
+        check(PanelGlass.backdrop(clear,full,0)==null,"full transparency has no fill");
+        check(PanelGlass.backdrop(clear,full,1)==null,"full transparency has no tablet rim");
+        check(PanelGlass.translucentBackdrop(clear,full),"full transparency allows blur");
+        check(PanelGlass.transparency(clear,full)==full&&PanelGlass.transparency(clear,full+1)==PanelGlass.DEFAULT_TRANSPARENCY,"clear level validation");
+        java.util.Map<String,Integer> saved=new java.util.HashMap<>();
+        Class<android.content.SharedPreferences> type=android.content.SharedPreferences.class;
+        android.content.SharedPreferences prefs=type.cast(java.lang.reflect.Proxy.newProxyInstance(
+                type.getClassLoader(),new Class<?>[]{type},(proxy,method,params)->{
+                    if(!method.getName().equals("getInt"))throw new AssertionError(method.getName());
+                    return saved.getOrDefault(params[0],(Integer)params[1]);
+                }));
+        check(PanelGlass.savedTransparency(prefs,clear)==1,"new installation starts with moderate transparency");
+        saved.put(PanelGlass.TRANSPARENCY,2);
+        check(PanelGlass.savedTransparency(prefs,clear)==2,"inherit existing level after update");
+        saved.put(PanelGlass.levelKey(clear),full);
+        check(PanelGlass.savedTransparency(prefs,clear)==full&&PanelGlass.savedTransparency(prefs,1)==2,"independent clear and color levels");
+        saved.put(PanelGlass.levelKey(clear),0);
+        check(PanelGlass.savedTransparency(prefs,clear)==0,"clear level can be changed after full transparency");
         int[] oldStack={0xb84b6986,0xb8437474,0xb865577f,0xb8526476};
         int[] opacity={0xff,0xb5,0xa1};
         double minimum=Double.POSITIVE_INFINITY;
         for(int tint=0;tint<PanelGlass.tintChoices().length;tint++){
             check(PanelGlass.tint(tint)==tint,"stable tint ID");
-            if(tint!=clear)check(PanelGlass.stack(tint,false)==oldStack[tint],"unchanged stack tint");
+            if(tint!=clear){
+                check(PanelGlass.stack(tint,false)==oldStack[tint],"unchanged stack tint");
+                check(PanelGlass.transparencyChoices(tint).length==3,"original levels for colored glass");
+                check(PanelGlass.levelKey(tint).equals(PanelGlass.TRANSPARENCY),"existing transparency key");
+                check(PanelGlass.transparency(tint,full)==PanelGlass.DEFAULT_TRANSPARENCY,"full transparency isolated from colored glass");
+            }
             // Direct white also bounds every possible backdrop interpolation and wallpaper.
             minimum=Math.min(minimum,contrastOnCards(tint,0xffffffff));
             for(int mode=0;mode<opacity.length;mode++){
                 int[] backdrop=PanelGlass.backdropColors(tint,mode);
-                if(tint==clear){check(backdrop==null,"no fill for clear mode");continue;}
+                check(backdrop!=null&&backdrop.length==3,"standard levels have a real gradient");
                 check(PanelGlass.translucentBackdrop(tint,mode)==(mode!=0),"opacity setting preserved");
                 for(int stop:backdrop){
+                    if(tint==clear)check((stop&255)==(stop>>>8&255)&&(stop&255)==(stop>>>16&255),"no color cast");
                     check((stop>>>24)==opacity[mode],"backdrop alpha preserved");
                     minimum=Math.min(minimum,contrastOnCards(tint,over(0xffffffff,stop)));
                 }

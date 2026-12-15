@@ -1,4 +1,4 @@
-<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="local.notificationpanel" android:versionCode="52" android:versionName="0.11.26">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="local.notificationpanel" android:versionCode="55" android:versionName="0.11.29">
     <uses-sdk android:minSdkVersion="28" android:targetSdkVersion="36" />
     <uses-permission android:name="android.permission.READ_SMS" />
     <uses-permission android:name="android.permission.INTERNET" />
@@ -11,7 +11,7 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
     <queries><intent><action android:name="android.intent.action.SENDTO"/><data android:scheme="smsto"/></intent><intent><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent></queries>
-    <application android:name=".PanelApplication" android:label="Шторка" android:icon="@drawable/ic_panel" android:theme="@style/PanelTheme" android:allowBackup="false" android:supportsRtl="true">
+    <application android:name=".PanelApplication" android:label="Шторка" android:icon="@mipmap/ic_launcher" android:roundIcon="@mipmap/ic_launcher" android:theme="@style/PanelTheme" android:allowBackup="false" android:supportsRtl="true">
         <receiver android:name=".PanelWidget" android:label="Уведомления по приложениям" android:exported="false">
             <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE"/></intent-filter>
             <meta-data android:name="android.appwidget.provider" android:resource="@xml/panel_widget"/>

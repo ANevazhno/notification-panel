@@ -276,7 +276,7 @@ public final class SettingsActivity extends Activity {
         return SWIPE_LABELS[1];
     }
     private int tint(){return PanelGlass.tint(prefs.getInt(PanelGlass.TINT,PanelGlass.DEFAULT_TINT));}
-    private int transparency(){return PanelGlass.transparency(prefs.getInt(PanelGlass.TRANSPARENCY,PanelGlass.DEFAULT_TRANSPARENCY));}
+    private int transparency(){return PanelGlass.savedTransparency(prefs,tint());}
     private boolean translucentWidget(){return prefs.getBoolean(PanelWidget.TRANSLUCENT_BACKGROUND,false);}
     private String summary(Page destination){
         switch(destination){
@@ -459,15 +459,19 @@ public final class SettingsActivity extends Activity {
         hint("Настройка смахивания действует на стопку приложения. Целую категорию смахнуть нельзя. Отдельная карточка убирается свайпом влево.");
     }
     private void appearancePage(){
-        int tint=tint(),level=transparency();boolean clear=PanelGlass.colorless(tint);
+        int tint=tint(),level=transparency();
         sample(false);
-        if(page==Page.TINT){choices(PanelGlass.TINT,new int[]{0,1,2,3,PanelGlass.COLORLESS},PanelGlass.tintChoices(),PanelGlass.DEFAULT_TINT);return;}
-        if(page==Page.TRANSPARENCY&&!clear){choices(PanelGlass.TRANSPARENCY,new int[]{0,1,2},PanelGlass.transparencyChoices(),PanelGlass.DEFAULT_TRANSPARENCY);return;}
+        if(page==Page.TINT){choices(PanelGlass.TINT,new int[]{0,1,2,3,PanelGlass.CLEAR},PanelGlass.tintChoices(),PanelGlass.DEFAULT_TINT);return;}
+        if(page==Page.TRANSPARENCY){
+            String[] labels=PanelGlass.transparencyChoices(tint);
+            int[] values=new int[labels.length];
+            for(int i=0;i<values.length;i++)values[i]=i;
+            choices(PanelGlass.levelKey(tint),values,labels,level);
+            if(PanelGlass.clear(tint))hint("Чем выше прозрачность, тем лучше виден фон за Шторкой. При полной прозрачности остаются только карточки и элементы управления.");
+            return;
+        }
         section("");link(Page.TINT,PanelGlass.tintLabel(tint));
-        if(clear){
-            entry("Фон полностью прозрачный","",null);
-            hint("При выборе цветного оттенка вернётся прежний уровень прозрачности. Карточки остаются тёмными.");
-        }else link(Page.TRANSPARENCY,PanelGlass.transparencyLabel(level));
+        link(Page.TRANSPARENCY,PanelGlass.transparencyLabel(level));
         section("");link(Page.POSITION,PanelPlacement.label(prefs.getInt(PanelPlacement.SETTING,PanelPlacement.CENTER)));
     }
     private void sample(boolean widget){
