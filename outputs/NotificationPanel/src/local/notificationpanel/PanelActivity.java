@@ -27,13 +27,27 @@ public class PanelActivity extends Activity {
     private final GroupAdapter groupAdapter=new GroupAdapter();
     private int renderMode=-1;
     private ImageButton clearAll;
+    private Button connectionNotice;
+    private final ListenerState listenerState=new ListenerState();
+    private final Runnable finishRebind=()->{if(this.visible)render();};
+    private boolean reconnectRequested;
     private List<StatusBarNotification> clearTargets=Collections.emptyList();
     private final PendingSwipe<StatusBarNotification> pendingSwipe=new PendingSwipe<>();
     private int builtCards;
     private final android.util.LruCache<String,android.graphics.drawable.Drawable.ConstantState> icons=new android.util.LruCache<>(64);
     private final android.util.LruCache<String,String> labels=new android.util.LruCache<>(128);
     private TextView clockLabel,dateLabel,weatherLabel,weatherPlaceLabel;
-    private void updateWeather(){if(weatherLabel==null)return;weatherLabel.setText(weather.label());weatherPlaceLabel.setText(weather.placeLabel());((View)weatherLabel.getParent()).setContentDescription("Погода: "+weather.label()+", "+weather.placeLabel()+". Открыть сведения");}
+    private void updateWeather(){
+        if(weatherLabel==null)return;
+        boolean enabled=weather.permitted();
+        int max=enabled?25:15;
+        weatherLabel.setAutoSizeTextTypeUniformWithConfiguration(12,max,1,android.util.TypedValue.COMPLEX_UNIT_DIP);
+        weatherLabel.setText(enabled?weather.label():"Погода");
+        weatherPlaceLabel.setVisibility(enabled?View.VISIBLE:View.GONE);
+        weatherPlaceLabel.setText(weather.placeLabel());
+        ((View)weatherLabel.getParent()).setContentDescription(enabled?
+                "Погода: "+weather.label()+", "+weather.placeLabel()+". Открыть сведения":"Настроить погоду по местоположению");
+    }
     private WeatherController weather;
     private PanelBackdrop backdrop;
     private MusicCard music;
@@ -100,7 +114,7 @@ public class PanelActivity extends Activity {
     }
     @Override public void onConfigurationChanged(android.content.res.Configuration config){super.onConfigurationChanged(config);applyPlacement(config);}
     @Override public void onResume(){super.onResume();applyPlacement(getResources().getConfiguration());visible=true;readingOrder.clear();reloadCategories();NotificationBridge.watch(observer);SpletaSource.sync(true,null);render();music.start();weather.resume();handler.post(tick);if(prefs.getBoolean("edge_pending",false)&&Settings.canDrawOverlays(this))handler.post(this::enableEdge);}
-    @Override public void onPause(){visible=false;if(music!=null)music.stop();weather.pause();NotificationBridge.unwatch(observer);handler.removeCallbacks(tick);handler.removeCallbacks(expireMissing);handler.removeCallbacks(refreshAfterSwipe);super.onPause();}
+    @Override public void onPause(){visible=false;if(music!=null)music.stop();weather.pause();NotificationBridge.unwatch(observer);handler.removeCallbacks(tick);handler.removeCallbacks(expireMissing);handler.removeCallbacks(refreshAfterSwipe);handler.removeCallbacks(finishRebind);super.onPause();}
     @Override public void onRequestPermissionsResult(int code,String[] permissions,int[] results){super.onRequestPermissionsResult(code,permissions,results);if(code==735&&results.length>0&&results[0]==0)startForegroundService(new Intent(this,SpletaPushService.class));if(code==421){prefs.edit().putBoolean("edge_pending",false).apply();if(results.length>0&&results[0]==android.content.pm.PackageManager.PERMISSION_GRANTED)enableEdge();else toast("Боковая панель не включена: нужно разрешить служебное уведомление.");}if(code==420){if(results.length>0&&results[0]==android.content.pm.PackageManager.PERMISSION_GRANTED)weather.refresh(true);else toast("Без местоположения температура недоступна. Разрешение можно выдать в настройках Android.");}}
     private boolean unlocked(){KeyguardManager k=getSystemService(KeyguardManager.class);return k!=null&&!k.isDeviceLocked();}
     private int dp(float n){return (int)(n*getResources().getDisplayMetrics().density+.5f);}
@@ -128,54 +142,120 @@ public class PanelActivity extends Activity {
     private String categoryKey(Entry entry){
         return CATEGORY_PREFIX+categories.groupFor(CategoryPreferences.sourceKey(entry.sbn)).id;
     }
+    private void openListenerAccess(){
+        try{startActivity(new Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS));}
+        catch(ActivityNotFoundException|SecurityException ex){toast("В настройках Android найдите «Доступ к уведомлениям» и выберите Шторку.");}
+    }
+    private void requestReconnect(){
+        if(!visible||!unlocked())return;
+        if(!access()){openListenerAccess();return;}
+        if(NotificationBridge.connected()){render();return;}
+        if(listenerState.remaining(SystemClock.elapsedRealtime())>0)return;
+        listenerState.request(SystemClock.elapsedRealtime());reconnectRequested=true;
+        try{android.service.notification.NotificationListenerService.requestRebind(new ComponentName(this,NotificationBridge.class));}
+        catch(RuntimeException denied){listenerState.reset();toast("Android не принял запрос. Проверьте доступ к уведомлениям.");}
+        renderMode=-1;render();
+    }
+    private static final String ACCESS_HELP="Если связь не восстановилась, выключите и снова включите доступ для Шторки в настройках Android.";
+    private void connectionDetails(){
+        if(!unlocked()||NotificationBridge.connected())return;
+        new PanelDialog.Builder(this).setTitle("Нет связи с Android")
+                .setMessage("Системные уведомления не поступают. "+ACCESS_HELP)
+                .setNeutralButton("Настройки доступа",(d,w)->openListenerAccess())
+                .setPositiveButton("Подключить снова",(d,w)->requestReconnect()).show();
+    }
+    private void placeTool(LinearLayout parent,ImageButton tool){
+        tool.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        tool.setPadding(dp(13),dp(13),dp(13),dp(13));
+        tool.setBackground(new android.graphics.drawable.RippleDrawable(
+                android.content.res.ColorStateList.valueOf(PanelColors.RIPPLE),
+                new android.graphics.drawable.InsetDrawable(shape(0xe92a4055,22),dp(3)),
+                new android.graphics.drawable.InsetDrawable(shape(Color.WHITE,22),dp(3))));
+        LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(dp(48),dp(48));parent.addView(tool,lp);
+    }
     private void render(){
         if(scroll==null){
-        LinearLayout top=new LinearLayout(this);top.setGravity(Gravity.TOP);
+        android.content.res.Configuration config=getResources().getConfiguration();
+        boolean narrow=config.screenWidthDp<420||config.fontScale>1.15f;
+        LinearLayout top=new LinearLayout(this);top.setGravity(Gravity.CENTER_VERTICAL);
         LinearLayout clockBlock=column();
-        TextView clock=text(android.text.format.DateFormat.format("HH:mm",new Date()).toString(),64,TEXT);clockLabel=clock;clock.setTypeface(Typeface.create("sans-serif-light",Typeface.NORMAL));clock.setLetterSpacing(-.03f);clock.setMaxLines(1);clock.setAutoSizeTextTypeUniformWithConfiguration(28,64,2,android.util.TypedValue.COMPLEX_UNIT_SP);clock.setPadding(0,0,0,0);clockBlock.addView(clock);
-        TextView date=text(new java.text.SimpleDateFormat("EEEE, d MMMM",new Locale("ru")).format(new Date()),14,MUTED);dateLabel=date;LinearLayout.LayoutParams dateLp=new LinearLayout.LayoutParams(-1,-2);dateLp.topMargin=-dp(6);clockBlock.addView(date,dateLp);
+        clockLabel=text(android.text.format.DateFormat.format("HH:mm",new Date()).toString(),64,TEXT);
+        clockLabel.setTypeface(Typeface.create("sans-serif-light",Typeface.NORMAL));clockLabel.setLetterSpacing(-.03f);
+        clockLabel.setMaxLines(1);clockLabel.setPadding(0,0,0,0);
+        // Bound by the available pixels, not by the user's scaled minimum font size.
+        clockLabel.setAutoSizeTextTypeUniformWithConfiguration(18,64,2,android.util.TypedValue.COMPLEX_UNIT_DIP);
+        clockBlock.addView(clockLabel);
+        dateLabel=text(new java.text.SimpleDateFormat("EEEE, d MMMM",new Locale("ru")).format(new Date()),14,TEXT);
+        if(!narrow){LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,-2);lp.topMargin=-dp(6);clockBlock.addView(dateLabel,lp);}
         top.addView(clockBlock,new LinearLayout.LayoutParams(0,-2,1));
-        LinearLayout weatherBox=column();weatherBox.setGravity(Gravity.CENTER);weatherBox.setPadding(dp(8),dp(16),dp(8),0);weatherBox.setMinimumWidth(dp(64));weatherBox.setMinimumHeight(dp(64));weatherBox.setFocusable(true);weatherBox.setOnClickListener(v->weather.details());
-        weatherLabel=text(weather.label(),28,TEXT);weatherLabel.setContentDescription("Температура по местоположению. Нажмите для настройки");weatherLabel.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);weatherBox.addView(weatherLabel);
-        TextView source=text(weather.placeLabel(),11,MUTED);weatherPlaceLabel=source;source.setMaxLines(2);source.setMaxWidth(dp(96));source.setEllipsize(android.text.TextUtils.TruncateAt.END);source.setGravity(Gravity.CENTER);source.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);weatherBox.addView(source);top.addView(weatherBox,new LinearLayout.LayoutParams(-2,-2));
+        LinearLayout weatherBox=column();weatherBox.setGravity(Gravity.CENTER);weatherBox.setPadding(dp(3),0,dp(3),0);
+        weatherBox.setMinimumHeight(dp(48));weatherBox.setFocusable(true);weatherBox.setOnClickListener(v->weather.details());
+        weatherLabel=text("",14,TEXT);weatherLabel.setGravity(Gravity.CENTER);weatherLabel.setMaxLines(1);
+        weatherLabel.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);weatherBox.addView(weatherLabel);
+        weatherPlaceLabel=text("",11,TEXT);weatherPlaceLabel.setMaxLines(2);
+        weatherPlaceLabel.setEllipsize(android.text.TextUtils.TruncateAt.END);weatherPlaceLabel.setGravity(Gravity.CENTER);
+        weatherPlaceLabel.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);weatherBox.addView(weatherPlaceLabel);
+        top.addView(weatherBox,new LinearLayout.LayoutParams(dp(narrow?80:104),-2));
         clearAll=iconButton(R.drawable.ic_clear_all,"Очистить уведомления",this::confirmClear);
-        clearAll.setColorFilter(Color.WHITE);
-        clearAll.setScaleType(ImageView.ScaleType.FIT_CENTER);
-        clearAll.setPadding(dp(15),dp(15),dp(15),dp(15));
-        clearAll.setBackground(new android.graphics.drawable.RippleDrawable(
-                android.content.res.ColorStateList.valueOf(PanelColors.RIPPLE),
-                new android.graphics.drawable.InsetDrawable(shape(0x446c7790,24),dp(9)),
-                new android.graphics.drawable.InsetDrawable(shape(Color.WHITE,24),dp(9))));
-        clearAll.setVisibility(View.GONE);
-        LinearLayout.LayoutParams clearLp=new LinearLayout.LayoutParams(dp(48),dp(48));clearLp.topMargin=dp(15);top.addView(clearAll,clearLp);
-        ImageButton settings=iconButton(R.drawable.ic_more,"Настройки Шторки",this::settings);settings.setContentDescription("Настройки Шторки");LinearLayout.LayoutParams settingsLp=new LinearLayout.LayoutParams(dp(48),dp(48));settingsLp.topMargin=dp(15);top.addView(settings,settingsLp);root.addView(top);gap(root,12);
+        clearAll.setVisibility(View.GONE);placeTool(top,clearAll);
+        placeTool(top,iconButton(R.drawable.ic_panel_settings,"Настройки Шторки",this::settings));
+        root.addView(top);if(narrow)root.addView(dateLabel);gap(root,10);
+        connectionNotice=button("",this::connectionDetails);
+        connectionNotice.setBackground(shape(0xf2344050,15));connectionNotice.setTextColor(0xffffd6a5);
+        connectionNotice.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+        connectionNotice.setVisibility(View.GONE);
+        LinearLayout.LayoutParams noticeLp=new LinearLayout.LayoutParams(-1,-2);noticeLp.bottomMargin=dp(8);
+        root.addView(connectionNotice,noticeLp);
         music=new MusicCard(this);music.setBackground(PanelGlass.card(glassTint,dp(16),dp(1)));LinearLayout.LayoutParams musicLp=new LinearLayout.LayoutParams(-1,-2);musicLp.bottomMargin=dp(12);root.addView(music,musicLp);
         scroll=new ScrollView(this);scroll.setFillViewport(true);list=column();scroll.addView(list);
         root.addView(scroll,new LinearLayout.LayoutParams(-1,0,1));
         groupList=new ListView(this);groupList.setDivider(null);groupList.setCacheColorHint(Color.TRANSPARENT);groupList.setItemsCanFocus(true);groupList.setAdapter(groupAdapter);groupList.setClipToPadding(false);
         root.addView(groupList,new LinearLayout.LayoutParams(-1,0,1));
         }
-        if(weatherLabel!=null){View weatherBox=(View)weatherLabel.getParent();weatherBox.setContentDescription("Погода: "+weather.label()+", "+weather.placeLabel()+". Открыть сведения");}
-        // On unpainted glass, retain a small text shadow without dimming the wallpaper.
-        float shadow=PanelGlass.colorless(glassTint)?dp(3):0;
+        updateWeather();
+        // Protect text on busy wallpaper without filling the panel between cards.
+        float shadow=PanelGlass.colorless(glassTint)?dp(4):dp(2);
         clockLabel.setShadowLayer(shadow,0,dp(1),Color.BLACK);
         dateLabel.setShadowLayer(shadow,0,dp(1),Color.BLACK);
         weatherLabel.setShadowLayer(shadow,0,dp(1),Color.BLACK);
         weatherPlaceLabel.setShadowLayer(shadow,0,dp(1),Color.BLACK);
-        int mode=!unlocked()?0:demo?1:!access()?2:(!NotificationBridge.connected()&&!SpletaSource.enabled())?3:4;
+        long nowMs=SystemClock.elapsedRealtime();
+        ListenerState.Status status=listenerState.check(access(),NotificationBridge.connected(),nowMs);
+        boolean waiting=status==ListenerState.Status.WAITING;
+        boolean offline=waiting||status==ListenerState.Status.DISCONNECTED;
+        handler.removeCallbacks(finishRebind);
+        if(waiting)handler.postDelayed(finishRebind,listenerState.remaining(nowMs));
+        if(reconnectRequested&&!waiting){
+            reconnectRequested=false;
+            if(status==ListenerState.Status.CONNECTED)toast("Шторка подключена к Android");
+        }
+        int mode=!unlocked()?0:demo?1:status==ListenerState.Status.NO_ACCESS?2:
+                offline&&!SpletaSource.enabled()?(waiting?5:3):4;
+        boolean partial=mode==4&&offline;
+        connectionNotice.setVisibility(partial?View.VISIBLE:View.GONE);
+        if(partial){
+            connectionNotice.setText(waiting?"Подключаемся к Android…":"Нет связи с Android · Восстановить");
+            connectionNotice.setEnabled(!waiting);
+        }
         groupList.setVisibility(mode==4?View.VISIBLE:View.GONE);scroll.setVisibility(mode==4?View.GONE:View.VISIBLE);
         if(mode!=4){clearTargets=Collections.emptyList();clearAll.setVisibility(View.GONE);if(renderMode==mode)return;list.removeAllViews();groupAdapter.clear();}renderMode=mode;
-        if(!unlocked()){note(list,"Разблокируйте телефон, чтобы увидеть уведомления.");return;}
-        if(demo){renderDemo();return;}
-        if(!access()){
-            TextView h=text("Подключите уведомления",22,TEXT);list.addView(h);
-            note(list,"Разрешите доступ для «Шторки». Панель читает активные уведомления и показывает их по приложениям. Данные не отправляются в сеть и не записываются в историю.");
-            gap(list,12);list.addView(button("Открыть доступ к уведомлениям",()->startActivity(new Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))));
-            gap(list,12);list.addView(button("Посмотреть пример",()->{demo=true;render();}));return;
+        if(mode==0){note(card(),"Разблокируйте устройство, чтобы увидеть уведомления.");return;}
+        if(mode==1){renderDemo();return;}
+        if(mode==2){
+            LinearLayout box=card();box.addView(text("Подключите уведомления",21,TEXT));
+            note(box,"Шторка показывает активные уведомления Android. Сохранение текстовых копий на устройстве включается отдельно.");
+            gap(box,12);box.addView(button("Открыть доступ к уведомлениям",this::openListenerAccess));
+            gap(box,6);box.addView(button("Посмотреть пример",()->{demo=true;render();}));return;
         }
-        if(!NotificationBridge.connected()&&!SpletaSource.enabled()){
-            note(list,"Ожидаем подключение к Android. Если доступ уже включён, попробуйте переподключиться.");
-            list.addView(button("Переподключить",()->{android.service.notification.NotificationListenerService.requestRebind(new ComponentName(this,NotificationBridge.class));toast("Запрос отправлен Android");}));return;
+        if(mode==3||mode==5){
+            LinearLayout box=card();box.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+            box.addView(text(waiting?"Подключаемся к Android…":"Нет связи с Android",21,TEXT));
+            note(box,waiting?"Ждём подтверждения от системы.":"Доступ разрешён, но Шторка не получает системные уведомления.");
+            if(!waiting){
+                gap(box,10);box.addView(new AuxiliaryUi(this).button("Подключить снова",true,this::requestReconnect));
+                gap(box,8);note(box,ACCESS_HELP);box.addView(new AuxiliaryUi(this).button("Открыть настройки доступа",false,this::openListenerAccess));
+            }
+            return;
         }
         List<StatusBarNotification> snapshot=NotificationBridge.snapshot();
         List<Entry> entries=NotificationPolicy.entries(this,snapshot);
@@ -321,9 +401,22 @@ public class PanelActivity extends Activity {
         TextView badge=cardText(String.valueOf(entries.size()),12,TEXT);badge.setGravity(Gravity.CENTER);badge.setMinWidth(dp(25));badge.setMinHeight(dp(25));badge.setPadding(dp(5),0,dp(5),0);header.addView(badge,new LinearLayout.LayoutParams(-2,-2));
         header.setMinimumHeight(dp(open?48:28));header.setFocusable(true);header.setTag("group:"+key);header.setPadding(0,dp(3),0,dp(3));header.setContentDescription(appName(first.sbn)+", "+entries.size()+" уведомлений, "+(open?"свернуть":"раскрыть"));
         header.setOnClickListener(v->{groupAdapter.prepareMotion(key);if(open){expanded.remove(key);showAll.remove(key);}else{expanded.add(key);openedAt.put(key,SystemClock.elapsedRealtime());}render();});c.addView(header);
-        if(!open){TextView preview=cardText(title(first.n),15,TEXT);preview.setTypeface(Typeface.create("sans-serif-medium",0));preview.setMaxLines(1);preview.setEllipsize(android.text.TextUtils.TruncateAt.END);c.addView(preview);TextView message=cardText(body(first.n),14,PanelColors.BODY);message.setMaxLines(2);message.setEllipsize(android.text.TextUtils.TruncateAt.END);c.addView(message);
-            c.setOnClickListener(v->header.performClick());c.setFocusable(true);header.setClickable(false);header.setFocusable(false);header.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);c.setContentDescription(appName(first.sbn)+", "+entries.size()+" уведомлений. "+title(first.n)+". "+body(first.n)+". Раскрыть");
-            return swipeStack(stack,key,entries,null);}
+        if(!open){
+            String subject=title(first.n,"");
+            String snippet=CategoryPreview.text(first.n,body(first.n)).trim();
+            if(!subject.isEmpty()&&!subject.equals(appName(first.sbn))){
+                TextView preview=cardText(subject,15,TEXT);preview.setTypeface(Typeface.create("sans-serif-medium",0));
+                preview.setMaxLines(1);preview.setEllipsize(android.text.TextUtils.TruncateAt.END);c.addView(preview);
+            }
+            if(!snippet.isEmpty()&&!snippet.equals(subject)){
+                TextView message=cardText(snippet,14,PanelColors.BODY);message.setMaxLines(2);
+                message.setEllipsize(android.text.TextUtils.TruncateAt.END);c.addView(message);
+            }
+            c.setMinimumHeight(dp(48));c.setOnClickListener(v->header.performClick());c.setFocusable(true);
+            header.setClickable(false);header.setFocusable(false);header.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
+            c.setContentDescription(appName(first.sbn)+", "+entries.size()+" "+plural(entries.size(),"уведомление","уведомления","уведомлений")+". "+subject+". "+snippet+". Раскрыть");
+            return swipeStack(stack,key,entries,null);
+        }
         int max=showAll.getOrDefault(key,prefs.getInt("rows",3));
         for(int i=0;i<Math.min(entries.size(),max);i++) child(c,entries.get(i));
         if(entries.size()>max)c.addView(button("Ещё "+(entries.size()-max),()->{groupAdapter.prepareMotion(key);showAll.put(key,max+10);render();}));
@@ -358,13 +451,20 @@ public class PanelActivity extends Activity {
         LinearLayout header=new LinearLayout(this);header.setGravity(Gravity.CENTER_VERTICAL);
         header.setMinimumHeight(dp(open?48:28));
         ImageView icon=new ImageView(this);icon.setImageResource(categoryIcon(category.id));
-        icon.setBackground(shape(PanelColors.BADGE,7));icon.setPadding(dp(4),dp(4),dp(4),dp(4));
+        icon.setColorFilter(AuxiliaryUi.ACCENT);icon.setBackground(shape(PanelColors.BADGE,7));icon.setPadding(dp(4),dp(4),dp(4),dp(4));
         icon.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
         LinearLayout.LayoutParams ip=new LinearLayout.LayoutParams(dp(26),dp(26));ip.rightMargin=dp(10);header.addView(icon,ip);
         TextView label=cardText(category.name,14,TEXT);label.setTypeface(Typeface.create("sans-serif-medium",0));
         label.setMaxLines(1);label.setEllipsize(android.text.TextUtils.TruncateAt.END);
         header.addView(label,new LinearLayout.LayoutParams(0,-2,1));
-        TextView badge=cardText(String.valueOf(entries.size()),13,MUTED);badge.setPadding(dp(8),0,dp(3),0);header.addView(badge);
+        String time=android.text.format.DateFormat.getTimeFormat(this).format(new Date(first.time()));
+        if(!open){
+            TextView at=cardText(time,12,MUTED);at.setPadding(dp(5),0,dp(9),0);header.addView(at);
+            View separator=new View(this);separator.setBackgroundColor(0x608ba4bc);
+            header.addView(separator,new LinearLayout.LayoutParams(dp(1),dp(13)));
+        }
+        TextView badge=cardText(String.valueOf(entries.size()),14,TEXT);badge.setTypeface(null,Typeface.BOLD);
+        badge.setPadding(dp(10),0,dp(3),0);header.addView(badge);
         String description=category.name+", "+entries.size()+" "+plural(entries.size(),"уведомление","уведомления","уведомлений");
         Runnable toggle=()->{
             groupAdapter.prepareMotion(key);
@@ -374,21 +474,32 @@ public class PanelActivity extends Activity {
         };
         c.addView(header);
         if(!open){
-            String subject=title(first.n);
-            String preview=appName(first.sbn)+" · "+subject;
-            TextView latest=cardText(preview,14,TEXT);latest.setSingleLine(true);
-            latest.setEllipsize(android.text.TextUtils.TruncateAt.END);latest.setPadding(0,dp(3),0,dp(1));c.addView(latest);
-            String message=body(first.n).trim();
+            String app=appName(first.sbn);
+            String subject=title(first.n,app);
+            String preview=subject+(subject.equals(app)?"":" · "+app)+", "+time;
+            boolean large=getResources().getConfiguration().fontScale>1.25f;
+            LinearLayout heading=new LinearLayout(this);heading.setGravity(Gravity.CENTER_VERTICAL);
+            heading.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
+            TextView latest=cardText(subject,15,TEXT);latest.setTypeface(Typeface.create("sans-serif-medium",0));
+            latest.setMaxLines(large?2:1);latest.setEllipsize(android.text.TextUtils.TruncateAt.END);
+            latest.setPadding(0,dp(3),0,dp(1));heading.addView(latest,new LinearLayout.LayoutParams(0,-2,1));
+            if(!subject.equals(app)){
+                TextView source=cardText(app,12,MUTED);source.setMaxLines(1);
+                source.setMaxWidth(dp(Math.min(152,getResources().getConfiguration().screenWidthDp*.31f)));
+                source.setEllipsize(android.text.TextUtils.TruncateAt.END);source.setPadding(dp(8),0,0,0);heading.addView(source);
+            }
+            c.addView(heading);
+            String message=CategoryPreview.text(first.n,body(first.n)).trim();
             boolean showMessage=!message.isEmpty()&&!message.equals(subject.trim());
             if(showMessage){
-                TextView snippet=cardText(message,14,PanelColors.BODY);snippet.setSingleLine(true);
+                TextView snippet=cardText(message,14,PanelColors.BODY);snippet.setMaxLines(large?2:1);
                 snippet.setEllipsize(android.text.TextUtils.TruncateAt.END);
                 snippet.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);c.addView(snippet);
             }
             Set<String> seen=new HashSet<>();seen.add(first.app);
             List<String> others=new ArrayList<>();int extra=0;
             for(Entry item:entries)if(seen.add(item.app)){
-                if(others.size()<3)others.add(appName(item.sbn));else extra++;
+                if(others.size()<2)others.add(appName(item.sbn));else extra++;
             }
             String sources=others.isEmpty()?"":"Ещё: "+android.text.TextUtils.join(", ",others)+(extra>0?" +"+extra:"");
             if(!sources.isEmpty()){
@@ -429,7 +540,12 @@ public class PanelActivity extends Activity {
                 return false;
             });swipe.setTag("stack:"+key);swipe.setLayoutParams(new AbsListView.LayoutParams(-1,-2));stack.setLayoutParams(new LinearLayout.LayoutParams(-1,-2));swipe.addView(stack);if(header!=null)swipe.setGestureRegion(header);return swipe;
     }
-    private String title(Notification n){CharSequence t=n.extras.getCharSequence(Notification.EXTRA_CONVERSATION_TITLE);if(t==null||t.length()==0)t=n.extras.getCharSequence(Notification.EXTRA_TITLE);return t==null||t.length()==0?"Без заголовка":t.toString();}
+    private String title(Notification n,String fallback){
+        CharSequence t=n.extras.getCharSequence(Notification.EXTRA_CONVERSATION_TITLE);
+        if(t==null||t.toString().trim().isEmpty())t=n.extras.getCharSequence(Notification.EXTRA_TITLE);
+        return t==null||t.toString().trim().isEmpty()?fallback:t.toString().trim();
+    }
+    private String title(Entry entry){return title(entry.n,appName(entry.sbn));}
     private String body(Notification n){
         CharSequence t=n.extras.getCharSequence(Notification.EXTRA_BIG_TEXT);
         if(t==null||t.length()==0)t=n.extras.getCharSequence(Notification.EXTRA_TEXT);
@@ -466,26 +582,66 @@ public class PanelActivity extends Activity {
             View line=new View(this);line.setBackgroundColor(PanelColors.DIVIDER);LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,dp(1));lp.topMargin=dp(2);lp.bottomMargin=dp(2);parent.addView(line,lp);
         }
         LinearLayout headingRow=new LinearLayout(this);headingRow.setGravity(Gravity.CENTER_VERTICAL);
-        TextView t=cardText(title(e.n),15,TEXT);t.setTypeface(Typeface.create("sans-serif-medium",0));t.setTag("title:"+e.key());t.setMaxLines(1);t.setEllipsize(android.text.TextUtils.TruncateAt.END);headingRow.addView(t,new LinearLayout.LayoutParams(0,-2,1));
+        TextView t=cardText(title(e),15,TEXT);t.setTypeface(Typeface.create("sans-serif-medium",0));t.setTag("title:"+e.key());t.setMaxLines(1);t.setEllipsize(android.text.TextUtils.TruncateAt.END);headingRow.addView(t,new LinearLayout.LayoutParams(0,-2,1));
         TextView at=cardText(android.text.format.DateFormat.getTimeFormat(this).format(new Date(e.time())),11,MUTED);at.setPadding(dp(8),0,0,0);headingRow.addView(at);parent.addView(headingRow);
         TextView b=cardText(body(e.n),14,PanelColors.BODY);b.setMaxLines(2);b.setEllipsize(android.text.TextUtils.TruncateAt.END);parent.addView(b);
-        
+
         LinearLayout actions=new LinearLayout(this);actions.setGravity(Gravity.CENTER_VERTICAL);parent.addView(actions);
         if(e.n.contentIntent!=null||SmsSource.owns(e.sbn)||LocalNotifications.owns(e.sbn)){Button open=compactAction("Открыть",()->open(e));open.setTag("open:"+e.key());LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(0,-2,1);p.rightMargin=dp(7);actions.addView(open,p);}
         final Notification.Action readAction=findReadAction(e.n);
-        Button read=compactAction("Прочитать",()->action(e,readAction));read.setTag("read:"+e.key());read.setEnabled(readAction!=null);read.setAlpha(readAction==null?.4f:1f);read.setContentDescription(readAction==null?"Прочитать: приложение не предоставило действие": "Пометить прочитанным");
-        LinearLayout.LayoutParams readLp=new LinearLayout.LayoutParams(0,-2,1);readLp.rightMargin=dp(7);actions.addView(read,readLp);
-        ImageButton more=iconButton(R.drawable.ic_more,"Другие действия: "+title(e.n),()->{
-            List<String> labels=new ArrayList<>();List<Runnable> callbacks=new ArrayList<>();
-            if(e.n.actions!=null)for(Notification.Action a:e.n.actions)if(a.actionIntent!=null&&a!=readAction){labels.add(String.valueOf(a.title));callbacks.add(()->action(e,a));}
-            labels.add("Назначить группу приложению…");callbacks.add(()->assignCategory(e));
-            labels.add("Полный текст");callbacks.add(()->new PanelDialog.Builder(this).setTitle(title(e.n)).setMessage(body(e.n)).setPositiveButton("Закрыть",null).show());
-            if(e.sbn.isClearable()){labels.add("Убрать уведомление…");callbacks.add(()->new PanelDialog.Builder(this).setTitle("Убрать из шторки?").setMessage(SmsSource.owns(e.sbn)?"SMS будет скрыто только здесь. В «Сообщениях» оно останется непрочитанным.":LocalNotifications.owns(e.sbn)?"Сохранённая карточка будет удалена с телефона.":"Это удалит уведомление и из системной шторки.").setNegativeButton("Отмена",null).setPositiveButton("Убрать",(d,w)->{if(!NotificationBridge.dismiss(e.key()))toast("Уведомление уже недоступно");}).show());}
-            new PanelDialog.Builder(this).setTitle("Действия").setItems(labels.toArray(new String[0]),(d,index)->callbacks.get(index).run()).show();
-        });more.setTag("more:"+e.key());more.setContentDescription("Другие действия: "+title(e.n));actions.addView(more,new LinearLayout.LayoutParams(dp(48),dp(48)));
+        int panelWidth=root.getLayoutParams().width>0?root.getLayoutParams().width:dp(getResources().getConfiguration().screenWidthDp);
+        int room=panelWidth-root.getPaddingLeft()-root.getPaddingRight()-dp(showSource?110:86);
+        boolean inlineRead=false;
+        if(readAction!=null){
+            Button read=compactAction("Отметить прочитанным",()->action(e,readAction));
+            int need=(int)Math.ceil(read.getPaint().measureText(read.getText().toString()))+dp(24);
+            inlineRead=room>=(actions.getChildCount()==0?need:need*2);
+            if(inlineRead){
+                read.setTag("read:"+e.key());
+                LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,-2,1);lp.rightMargin=dp(7);actions.addView(read,lp);
+            }
+        }
+        actions.setGravity(Gravity.END|Gravity.CENTER_VERTICAL);
+        final Notification.Action shown=inlineRead?readAction:null;
+        ImageButton more=iconButton(R.drawable.ic_more,"Другие действия: "+title(e),()->showActions(e,shown));
+        more.setTag("more:"+e.key());actions.addView(more,new LinearLayout.LayoutParams(dp(48),dp(48)));
+    }
+    private void showActions(Entry e,Notification.Action inlineRead){
+        if(!current(e))return;
+        List<String> labels=new ArrayList<>();List<Runnable> callbacks=new ArrayList<>();
+        if(e.n.actions!=null)for(Notification.Action a:e.n.actions){
+            if(a==null||a.actionIntent==null||a==inlineRead)continue;
+            labels.add(isReadAction(a)?"Отметить прочитанным":String.valueOf(a.title));
+            callbacks.add(()->action(e,a));
+        }
+        labels.add("Показать весь текст");callbacks.add(()->new PanelDialog.Builder(this).setTitle(title(e))
+                .setMessage(body(e.n)).setPositiveButton("Закрыть",null).show());
+        int groupRow=labels.size();labels.add("Группа приложения");callbacks.add(()->assignCategory(e));
+        int destructive=-1;
+        if(e.sbn.isClearable()){
+            destructive=labels.size();
+            labels.add(SmsSource.owns(e.sbn)||SpletaSource.owns(e.sbn)?"Скрыть в Шторке…":"Убрать уведомление…");
+            callbacks.add(()->confirmDismiss(e));
+        }
+        String group=categories.groupFor(CategoryPreferences.sourceKey(e.sbn)).name;
+        new PanelDialog.Builder(this).setTitle(appName(e.sbn)).setMessage(title(e)+" · "+
+                android.text.format.DateFormat.getTimeFormat(this).format(new Date(e.time())))
+                .setItemDetail(groupRow,group).setDestructiveItem(destructive)
+                .setItems(labels.toArray(new String[0]),(d,index)->{if(visible&&access()&&current(e))callbacks.get(index).run();}).show();
+    }
+    private void confirmDismiss(Entry e){
+        boolean local=SmsSource.owns(e.sbn)||SpletaSource.owns(e.sbn);
+        String message=SmsSource.owns(e.sbn)?"SMS останется в приложении сообщений. Статус чтения не изменится.":
+                SpletaSource.owns(e.sbn)?"На портале Spleta уведомление и статус чтения не изменятся.":
+                LocalNotifications.owns(e.sbn)?"Сохранённая на устройстве копия будет удалена.":
+                "Уведомление исчезнет и из системной шторки Android.";
+        new PanelDialog.Builder(this).setTitle(local?"Скрыть в Шторке?":"Убрать уведомление?").setMessage(message)
+                .setNegativeButton("Отмена",null).setPositiveButton(local?"Скрыть":"Убрать",(d,w)->{
+                    if(current(e)&&!NotificationBridge.dismiss(e.key()))toast("Уведомление уже недоступно");
+                }).show();
     }
     private void assignCategory(Entry entry){
-        if(!visible||!unlocked()||!access())return;
+        if(!current(entry))return;
         String key=CategoryPreferences.sourceKey(entry.sbn);
         CategoryPicker.show(this,key,appName(entry.sbn),updated->{
             reloadCategories();
@@ -507,7 +663,7 @@ public class PanelActivity extends Activity {
         return Arrays.asList("прочитано","прочитать","пометить прочитанным","пометить как прочитанное","пометить как прочитанные","отметить как прочитанное","отметить прочитанным","mark as read","mark read").contains(label);
     }
     private Notification.Action findReadAction(Notification n){if(n.actions!=null)for(Notification.Action a:n.actions)if(isReadAction(a))return a;return null;}
-    private boolean current(Entry e){if(!unlocked()||(!NotificationBridge.connected()&&!SpletaSource.owns(e.sbn)&&!SmsSource.owns(e.sbn)&&!LocalNotifications.owns(e.sbn))||!NotificationBridge.isCurrent(e.sbn)){toast("Уведомление изменилось или уже недоступно. Откройте его заново.");return false;}return true;}
+    private boolean current(Entry e){if(!visible||!access()||!unlocked()||(!NotificationBridge.connected()&&!SpletaSource.owns(e.sbn)&&!SmsSource.owns(e.sbn)&&!LocalNotifications.owns(e.sbn))||!NotificationBridge.isCurrent(e.sbn)){toast("Уведомление изменилось или уже недоступно. Откройте его заново.");return false;}return true;}
     private boolean send(PendingIntent pi,Intent fill){
         try{
             Bundle opts=null;
@@ -526,13 +682,13 @@ public class PanelActivity extends Activity {
         if(!current(e))return;
         if(isReadAction(a)){openedAt.put(e.app,SystemClock.elapsedRealtime());if(SpletaSource.owns(e.sbn))SpletaSource.read(e.sbn);else send(a.actionIntent,null);return;}
         android.app.RemoteInput[] inputs=a.getRemoteInputs();
-        if(inputs==null||inputs.length==0){new PanelDialog.Builder(this).setTitle(String.valueOf(a.title)).setMessage("Выполнить действие исходного приложения для «"+title(e.n)+"»?").setNegativeButton("Отмена",null).setPositiveButton("Выполнить",(d,w)->{if(current(e))send(a.actionIntent,null);}).show();return;}
+        if(inputs==null||inputs.length==0){new PanelDialog.Builder(this).setTitle(String.valueOf(a.title)).setMessage("Выполнить действие исходного приложения для «"+title(e)+"»?").setNegativeButton("Отмена",null).setPositiveButton("Выполнить",(d,w)->{if(current(e))send(a.actionIntent,null);}).show();return;}
         android.app.RemoteInput target=null;
         for(android.app.RemoteInput r:inputs)if(r.getAllowFreeFormInput()){target=r;break;}
         if(target==null){toast("Это действие требует специального ввода. Используйте системное уведомление.");return;}
         final android.app.RemoteInput reply=target;
         EditText field=new EditText(this);field.setHint("Текст ответа");field.setMinLines(2);field.setPadding(dp(20),dp(12),dp(20),dp(12));
-        PanelDialog dialog=new PanelDialog.Builder(this).setTitle("Ответ: "+title(e.n)).setView(field).setNegativeButton("Отмена",null).setPositiveButton("Отправить",null).create();
+        PanelDialog dialog=new PanelDialog.Builder(this).setTitle("Ответ: "+title(e)).setView(field).setNegativeButton("Отмена",null).setPositiveButton("Отправить",null).create();
         dialog.setOnShowListener(d->dialog.getButton(PanelDialog.BUTTON_POSITIVE).setOnClickListener(v->{
             String value=field.getText().toString().trim();if(value.isEmpty()){field.setError("Введите текст");return;}if(!current(e)){dialog.dismiss();return;}
             Bundle result=new Bundle();result.putCharSequence(reply.getResultKey(),value);Intent fill=new Intent();android.app.RemoteInput.addResultsToIntent(inputs,fill,result);
@@ -550,9 +706,20 @@ public class PanelActivity extends Activity {
     private void confirmClear(){
         if(!visible||!unlocked()||clearTargets.isEmpty())return;
         List<StatusBarNotification> expected=new ArrayList<>(clearTargets);
-        new PanelDialog.Builder(this).setTitle("Очистить уведомления?")
-                .setMessage("Обычные уведомления исчезнут и из системной шторки. Сообщения и защищённые уведомления останутся.")
-                .setNegativeButton("Отмена",null).setPositiveButton("Очистить",(d,w)->{
+        int sms=0,portal=0,copies=0;
+        for(StatusBarNotification s:expected){
+            if(SmsSource.owns(s))sms++;else if(SpletaSource.owns(s))portal++;else if(LocalNotifications.owns(s))copies++;
+        }
+        int count=expected.size(),system=count-sms-portal-copies;
+        List<String> effects=new ArrayList<>();
+        if(system>0)effects.add("Обычные уведомления исчезнут и из системной шторки Android"+(count==system?".":": "+system+"."));
+        if(sms>0)effects.add("SMS: "+sms+". Скроются только в Шторке.");
+        if(portal>0)effects.add("Spleta: "+portal+". На портале ничего не изменится.");
+        if(copies>0)effects.add("Сохранённые копии на устройстве будут удалены: "+copies+".");
+        effects.add("Сообщения в приложениях, защищённые и новые уведомления останутся.");
+        new PanelDialog.Builder(this).setTitle("Убрать "+count+" "+plural(count,"уведомление","уведомления","уведомлений")+"?")
+                .setMessage(android.text.TextUtils.join("\n\n",effects))
+                .setNegativeButton("Отмена",null).setPositiveButton("Убрать "+count,(d,w)->{
                     if(!visible||!unlocked()||!access())return;
                     if(!NotificationBridge.clearFromPanel(this,expected))toast("Некоторые уведомления не удалось убрать");
                     render();
@@ -560,7 +727,7 @@ public class PanelActivity extends Activity {
     }
     private void settings(){startActivity(new Intent(this,SettingsActivity.class));}
     private void renderDemo(){
-        note(list,"ПРИМЕР · это вымышленные данные");gap(list,8);
+        note(card(),"Пример · вымышленные уведомления");
         String[][] samples={{"Compass","3 уведомления","Инженерка · Портал Финансы · Другой чат"},{"Яндекс.Почта","2 уведомления","Рабочий аккаунт · Личный аккаунт"},{"Telegram","1 уведомление","Команда проекта"}};
         for(String[] sample:samples){LinearLayout c=card();TextView h=text(sample[0]+"  ⌄",18,TEXT);h.setTypeface(null,Typeface.BOLD);c.addView(h);c.addView(text(sample[1],13,BLUE));TextView detail=text(sample[2],14,MUTED);detail.setVisibility(View.GONE);c.addView(detail);c.setOnClickListener(v->detail.setVisibility(detail.getVisibility()==View.GONE?View.VISIBLE:View.GONE));}
         list.addView(button("Вернуться к уведомлениям",()->{demo=false;render();}));

@@ -15,7 +15,7 @@ final class CategoryPicker {
             choices[i]=group.name;
             if(group.id.equals(selected))checked=i;
         }
-        String hint="Группа для всех уведомлений этого приложения или источника.";
+        String hint="Выберите группу для всех текущих и новых уведомлений от «"+label+"».";
         if(!settings.enabled)hint+=" Будет видна в режиме «По группам».";
         new PanelDialog.Builder(activity).setTitle(label).setMessage(hint)
                 .setSingleChoiceItems(choices,checked,(d,which)->{

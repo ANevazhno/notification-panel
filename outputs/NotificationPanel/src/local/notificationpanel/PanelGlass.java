@@ -10,10 +10,11 @@ final class PanelGlass {
     private static final String[] TINT_LABELS={"Ледяной синий","Бирюзовый","Сиреневый","Графитовый","Без цвета"};
     private static final String[] TRANSPARENCY_LABELS={"Непрозрачная","Умеренная","Повышенная"};
     private static final int[][] PALETTES={
-            {0x344c6c,0x101a2b,0x233d51,0x4b6986,0x283b53},
-            {0x2d5255,0x102525,0x22463f,0x437474,0x263e40},
-            {0x494065,0x21182f,0x3c2a52,0x65577f,0x382e4c},
-            {0x3c4855,0x141b24,0x303943,0x526476,0x2c3542}
+            // Three backdrop stops, stack highlight, card shadow, card highlight.
+            {0x344c6c,0x101a2b,0x233d51,0x4b6986,0x283b53,0x304a64},
+            {0x2d5255,0x102525,0x22463f,0x437474,0x263e40,0x2e5050},
+            {0x494065,0x21182f,0x3c2a52,0x65577f,0x382e4c,0x4f4365},
+            {0x3c4855,0x141b24,0x303943,0x526476,0x2c3542,0x3d4a57}
     };
 
     static int tint(int value){return value>=0&&value<TINT_LABELS.length?value:DEFAULT_TINT;}
@@ -26,12 +27,17 @@ final class PanelGlass {
     static boolean colorless(int tint){return tint==COLORLESS;}
     static boolean translucentBackdrop(int tint,int transparency){return colorless(tint)||transparency!=0;}
 
-    static GradientDrawable backdrop(int tint,int transparency,int rim){
-        if(colorless(tint))return null; // No fill or rim: this is clear glass even without compositor blur.
+    static int[] backdropColors(int tint,int transparency){
+        if(colorless(tint))return null;
         int[] p=PALETTES[tint(tint)];
         int alpha=transparency==0?0xff:transparency==2?0xa1:0xb5;
-        GradientDrawable d=new GradientDrawable(GradientDrawable.Orientation.TL_BR,
-                new int[]{withAlpha(p[0],alpha),withAlpha(p[1],alpha),withAlpha(p[2],alpha)});
+        return new int[]{withAlpha(p[0],alpha),withAlpha(p[1],alpha),withAlpha(p[2],alpha)};
+    }
+
+    static GradientDrawable backdrop(int tint,int transparency,int rim){
+        int[] colors=backdropColors(tint,transparency);
+        if(colors==null)return null; // No fill or rim, even without compositor blur.
+        GradientDrawable d=new GradientDrawable(GradientDrawable.Orientation.TL_BR,colors);
         if(rim>0)d.setStroke(rim,0x38d6ebff);
         return d;
     }
@@ -40,7 +46,8 @@ final class PanelGlass {
         // Clear glass has no panel-wide scrim; keep local surfaces dark even over white wallpaper.
         if(colorless(tint))return new int[]{0xf0343434,0xf6252525};
         int[] p=PALETTES[tint(tint)];
-        return new int[]{withAlpha(p[3],0xde),withAlpha(p[4],0xe8)};
+        // Keep even the light end readable over white; the stack can stay brighter.
+        return new int[]{withAlpha(p[5],0xf4),withAlpha(p[4],0xe8)};
     }
 
     static GradientDrawable card(int tint,int radius,int rim){

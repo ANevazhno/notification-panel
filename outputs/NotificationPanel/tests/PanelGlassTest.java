@@ -10,6 +10,40 @@ public final class PanelGlassTest {
         return v<=.04045?v/12.92:Math.pow((v+.055)/1.055,2.4);
     }
 
+    private static double luminance(int color){
+        return .2126*linear((color>>>16)&255)+.7152*linear((color>>>8)&255)+.0722*linear(color&255);
+    }
+
+    private static int mix(int first,int second,int amount){
+        int result=0;
+        for(int shift=0;shift<=24;shift+=8){
+            int a=(first>>>shift)&255,b=(second>>>shift)&255;
+            result|=((a*(255-amount)+b*amount+127)/255)<<shift;
+        }
+        return result;
+    }
+
+    private static int over(int background,int foreground){
+        return mix(background,foreground,foreground>>>24)|0xff000000;
+    }
+
+    private static double contrastOnCards(int tint,int background){
+        int[] stops=PanelGlass.cardColors(tint);
+        double brightest=0;
+        // Sample both gradients independently: the child and its parent need not align.
+        for(int i=0;i<=255;i+=15){
+            int outer=over(background,mix(stops[0],stops[1],i));
+            brightest=Math.max(brightest,luminance(outer));
+            for(int j=0;j<=255;j+=15){
+                int inner=over(outer,mix(stops[0],stops[1],j));
+                brightest=Math.max(brightest,luminance(inner));
+            }
+        }
+        double contrast=(luminance(PanelColors.MUTED)+.05)/(brightest+.05);
+        check(contrast>=4.5,"muted text contrast at tint "+tint+" over "+Integer.toHexString(background)+": "+contrast);
+        return contrast;
+    }
+
     public static void main(String[] args){
         int clear=PanelGlass.COLORLESS;
         check(clear==4&&PanelGlass.tint(clear)==clear,"new tint uses a stable, appended setting value");
@@ -20,19 +54,28 @@ public final class PanelGlassTest {
             check(PanelGlass.backdrop(clear,transparency,1)==null,"compact clear glass has no fill or rim");
             check(PanelGlass.translucentBackdrop(clear,transparency),"clear tint overrides saved opacity");
         }
-        int[] oldTop={0xde4b6986,0xde437474,0xde65577f,0xde526476};
-        for(int tint=0;tint<oldTop.length;tint++){
-            check(PanelGlass.tint(tint)==tint&&PanelGlass.cardColors(tint)[0]==oldTop[tint],"existing tint ID and color preserved");
-            check(!PanelGlass.translucentBackdrop(tint,0)&&PanelGlass.translucentBackdrop(tint,1)&&PanelGlass.translucentBackdrop(tint,2),"existing opacity settings unchanged");
+        int[] oldStack={0xb84b6986,0xb8437474,0xb865577f,0xb8526476};
+        int[] opacity={0xff,0xb5,0xa1};
+        double minimum=Double.POSITIVE_INFINITY;
+        for(int tint=0;tint<PanelGlass.tintChoices().length;tint++){
+            check(PanelGlass.tint(tint)==tint,"stable tint ID");
+            if(tint!=clear)check(PanelGlass.stack(tint,false)==oldStack[tint],"unchanged stack tint");
+            // Direct white also bounds every possible backdrop interpolation and wallpaper.
+            minimum=Math.min(minimum,contrastOnCards(tint,0xffffffff));
+            for(int mode=0;mode<opacity.length;mode++){
+                int[] backdrop=PanelGlass.backdropColors(tint,mode);
+                if(tint==clear){check(backdrop==null,"no fill for clear mode");continue;}
+                check(PanelGlass.translucentBackdrop(tint,mode)==(mode!=0),"opacity setting preserved");
+                for(int stop:backdrop){
+                    check((stop>>>24)==opacity[mode],"backdrop alpha preserved");
+                    minimum=Math.min(minimum,contrastOnCards(tint,over(0xffffffff,stop)));
+                }
+            }
         }
-        double mutedLuminance=.2126*linear(0xba)+.7152*linear(0xca)+.0722*linear(0xdb);
         for(int stop:PanelGlass.cardColors(clear)){
-            int shade=stop&255,alpha=stop>>>24;
+            int shade=stop&255;
             check((stop>>>16&255)==shade&&(stop>>>8&255)==shade,"card is neutral gray");
-            int worstCaseBackground=(shade*alpha+255*(255-alpha)+127)/255;
-            double contrast=(mutedLuminance+.05)/(linear(worstCaseBackground)+.05);
-            check(contrast>=4.5,"muted text remains readable on cards over white");
         }
-        System.out.println("PASS PanelGlass: stable tint IDs, clear backdrop and card contrast");
+        System.out.printf(java.util.Locale.ROOT,"PASS PanelGlass: tint IDs, backdrop, card and nested card contrast (min %.2f:1)%n",minimum);
     }
 }

@@ -34,6 +34,8 @@ public final class SpletaSource {
     private static SharedPreferences prefs(){return context.getSharedPreferences("spleta",0);}
     static boolean enabled(){return context!=null&&prefs().getBoolean("enabled",false);}
     static String status(){return status;}
+    private static String connection="Ожидаем синхронизации";
+    static String connectionLabel(){return enabled()?connection:"Не подключено";}
     static boolean owns(StatusBarNotification s){return context!=null&&context.getPackageName().equals(s.getPackageName())&&CHANNEL.equals(s.getNotification().getChannelId())&&s.getTag()!=null&&s.getTag().startsWith("spleta:");}
     static String id(StatusBarNotification s){return s.getTag().substring(7);}
     static boolean current(StatusBarNotification s){return owns(s)&&items.get(id(s))==s&&!isHidden(id(s));}
@@ -51,7 +53,7 @@ public final class SpletaSource {
         context.getSystemService(android.app.job.JobScheduler.class).cancel(732);
         CookieManager.getInstance().removeAllCookies(null);CookieManager.getInstance().flush();NotificationBridge.sourceChanged();
     }
-    static void connect(java.util.function.Consumer<Boolean> done){generation++;items.clear();signatures.clear();hidden.clear();account="";prefs().edit().putBoolean("enabled",true).remove("account").remove("hidden").apply();NotificationBridge.sourceChanged();sync(true,done);}
+    static void connect(java.util.function.Consumer<Boolean> done){connection="Проверяем вход…";generation++;items.clear();signatures.clear();hidden.clear();account="";prefs().edit().putBoolean("enabled",true).remove("account").remove("hidden").apply();NotificationBridge.sourceChanged();sync(true,done);}
     static void schedule(){if(!enabled())return;android.app.job.JobScheduler jobs=context.getSystemService(android.app.job.JobScheduler.class);if(jobs.getPendingJob(731)!=null)return;jobs.schedule(new android.app.job.JobInfo.Builder(731,new ComponentName(context,SpletaSyncJob.class)).setRequiredNetworkType(android.app.job.JobInfo.NETWORK_TYPE_ANY).setPeriodic(15*60000L).build());}
     static void scheduleSoon(){if(!enabled())return;android.app.job.JobScheduler jobs=context.getSystemService(android.app.job.JobScheduler.class);if(jobs.getPendingJob(732)==null)jobs.schedule(new android.app.job.JobInfo.Builder(732,new ComponentName(context,SpletaSyncJob.class)).setRequiredNetworkType(android.app.job.JobInfo.NETWORK_TYPE_ANY).build());}
     private static void drain(){
@@ -73,10 +75,11 @@ public final class SpletaSource {
             main.post(()->{busy=false;if(token!=generation){try{if(done!=null)done.accept(false);}finally{drain();}return;}
                 if(!account.equals(userId)){items.clear();signatures.clear();hidden.clear();}account=userId;
                 apply(rows);prefs().edit().putString("account",account).apply();saveHidden();
+                connection="Подключено";
                 status=(name.isEmpty()?"Подключено":name)+" · "+rows.size()+" непрочитанных · "+android.text.format.DateFormat.format("HH:mm",new Date());
                 schedule();NotificationBridge.sourceChanged();try{if(done!=null)done.accept(true);}finally{drain();}
             });
-        }catch(Exception ex){main.post(()->{busy=false;if(token==generation){if(ex instanceof LoginRequired){items.clear();signatures.clear();status="Войдите в Spleta заново";}else status="Не удалось обновить. Проверьте сеть и повторите.";NotificationBridge.sourceChanged();}try{if(done!=null)done.accept(false);}finally{drain();}});}});
+        }catch(Exception ex){main.post(()->{busy=false;if(token==generation){connection=ex instanceof LoginRequired?"Нужен вход":"Нет связи";if(ex instanceof LoginRequired){items.clear();signatures.clear();status="Войдите в Spleta заново";}else status="Не удалось обновить. Проверьте сеть и повторите.";NotificationBridge.sourceChanged();}try{if(done!=null)done.accept(false);}finally{drain();}});}});
     }
     static LinkedHashMap<String,JSONObject> fetchAll(String cookie)throws Exception{
         LinkedHashMap<String,JSONObject> rows=new LinkedHashMap<>();Set<String> cursors=new HashSet<>();String cursor=null;

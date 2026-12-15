@@ -57,7 +57,16 @@ final class LocalNotifications {
         }
         // Never cancel content we cannot represent completely in a text card.
         if((title.isEmpty()&&body.isEmpty())||title.length()>2048||body.length()>32768||n.contentView!=null||n.bigContentView!=null||e.containsKey(Notification.EXTRA_PICTURE))throw new JSONException("Unsupported content");
-        return new JSONObject().put("key",s.getKey()).put("pkg",s.getPackageName()).put("id",s.getId()).put("tag",s.getTag())
+        JSONObject record=new JSONObject();
+        if(messages!=null&&messages.length>0){
+            // Store only offsets into the existing copy, never a second text or a new message history.
+            String snippet=CategoryPreview.text(n,null);
+            if(snippet!=null){
+                int start=snippet.isEmpty()?0:body.lastIndexOf(snippet);
+                if(start>=0)record.put("previewStart",start).put("previewLength",snippet.length());
+            }
+        }
+        return record.put("key",s.getKey()).put("pkg",s.getPackageName()).put("id",s.getId()).put("tag",s.getTag())
             .put("uid",s.getUid()).put("post",s.getPostTime()).put("when",n.when).put("title",title).put("body",body)
             .put("group",n.getGroup()).put("override",s.getOverrideGroupKey()).put("summary",summary(s)).put("visibility",n.visibility);
     }
@@ -69,6 +78,8 @@ final class LocalNotifications {
         if(j.has("group"))b.setGroup(j.getString("group"));
         StatusBarNotification s=new StatusBarNotification(j.getString("pkg"),j.getString("pkg"),j.getInt("id"),j.optString("tag",null),j.getInt("uid"),0,0,b.build(),android.os.Process.myUserHandle(),j.getLong("post"));
         s.setOverrideGroupKey(j.optString("override",null));
+        if(j.has("previewStart"))s.getNotification().extras.putString(CategoryPreview.COPY_PREVIEW,
+                CategoryPreview.slice(j.getString("body"),j.optInt("previewStart",-1),j.optInt("previewLength",-1)));
         if(!s.getKey().equals(j.getString("key")))throw new JSONException("Key mismatch");return s;
     }
     private static void load(){

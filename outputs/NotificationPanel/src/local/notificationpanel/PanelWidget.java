@@ -38,24 +38,38 @@ public final class PanelWidget extends AppWidgetProvider {
         RemoteViews v=new RemoteViews(c.getPackageName(),R.layout.panel_widget);
         boolean translucent=c.getSharedPreferences("panel_settings",0).getBoolean(TRANSLUCENT_BACKGROUND,false);
         v.setInt(R.id.widget_background,"setBackgroundResource",translucent?R.drawable.widget_background_translucent:R.drawable.widget_background);
-        v.setOnClickPendingIntent(R.id.widget_open,open(c,null));v.setOnClickPendingIntent(R.id.widget_footer,open(c,null));v.removeAllViews(R.id.widget_rows);
+        PendingIntent panel=open(c,null);
+        v.setOnClickPendingIntent(R.id.widget_open,panel);
+        v.setOnClickPendingIntent(R.id.widget_status,panel);
+        v.setOnClickPendingIntent(R.id.widget_footer,panel);
+        v.setTextViewText(R.id.widget_footer,"Открыть Шторку  →");
+        v.removeAllViews(R.id.widget_rows);
         if(Build.VERSION.SDK_INT>=31){
             v.setRemoteAdapter(R.id.widget_list,new RemoteViews.RemoteCollectionItems.Builder().setViewTypeCount(1).build());
             Intent template=WidgetOpenActivity.target(c).setData(Uri.parse("panel-widget://notification"));
             v.setPendingIntentTemplate(R.id.widget_list,PendingIntent.getActivity(c,700,template,PendingIntent.FLAG_UPDATE_CURRENT|PendingIntent.FLAG_MUTABLE));
         }else{v.setViewVisibility(R.id.widget_list,View.GONE);v.setViewVisibility(R.id.widget_rows,View.VISIBLE);}
         KeyguardManager k=c.getSystemService(KeyguardManager.class);
-        if(k!=null&&k.isDeviceLocked()){v.setTextViewText(R.id.widget_status,"Разблокируйте телефон и откройте панель");return v;}
+        if(k==null||k.isDeviceLocked()){v.setTextViewText(R.id.widget_status,"Разблокируйте устройство и откройте Шторку");return v;}
         NotificationManager nm=c.getSystemService(NotificationManager.class);
-        if(!nm.isNotificationListenerAccessGranted(new ComponentName(c,NotificationBridge.class))){v.setTextViewText(R.id.widget_status,"Нажмите, чтобы разрешить доступ к уведомлениям");return v;}
-        if(!NotificationBridge.connected()&&!SpletaSource.enabled()){
-            v.setTextViewText(R.id.widget_status,"Ожидаем подключения · нажмите, чтобы открыть панель");
-            android.service.notification.NotificationListenerService.requestRebind(new ComponentName(c,NotificationBridge.class));return v;
+        ComponentName listener=new ComponentName(c,NotificationBridge.class);
+        if(nm==null||!nm.isNotificationListenerAccessGranted(listener)){
+            v.setTextViewText(R.id.widget_status,"Нет доступа к уведомлениям · нажмите, чтобы настроить");return v;
+        }
+        boolean connected=NotificationBridge.connected();
+        if(!connected){
+            v.setTextViewText(R.id.widget_status,"Нет связи с Android · нажмите, чтобы открыть Шторку");
+            if(!SpletaSource.enabled()){
+                try{android.service.notification.NotificationListenerService.requestRebind(listener);}
+                catch(SecurityException ignored){} // Access may have changed after the grant check.
+                return v;
+            }
         }
         List<Entry> source=new ArrayList<>();for(StatusBarNotification s:NotificationBridge.snapshot())source.add(new Entry(c,s));
         LinkedHashMap<String,List<Entry>> groups=Grouping.group(source);int total=0;for(List<Entry> es:groups.values())total+=es.size();
         String stamp=android.text.format.DateFormat.format("HH:mm",new Date()).toString();
-        v.setTextViewText(R.id.widget_status,groups.isEmpty()?"Нет уведомлений · обновлено "+stamp:"Приложений: "+groups.size()+" · уведомлений: "+total+" · "+stamp);
+        // A portal snapshot does not imply the Android listener is working.
+        if(connected)v.setTextViewText(R.id.widget_status,groups.isEmpty()?"Нет уведомлений · обновлено "+stamp:"Приложений: "+groups.size()+" · уведомлений: "+total+" · "+stamp);
         int shown=0;
         RemoteViews.RemoteCollectionItems.Builder items=Build.VERSION.SDK_INT>=31?new RemoteViews.RemoteCollectionItems.Builder().setViewTypeCount(1):null;
         for(Map.Entry<String,List<Entry>> group:groups.entrySet()){
@@ -72,7 +86,7 @@ public final class PanelWidget extends AppWidgetProvider {
             Bundle extras=s.getNotification().extras;CharSequence title=extras.getCharSequence(Notification.EXTRA_CONVERSATION_TITLE);if(title==null)title=extras.getCharSequence(Notification.EXTRA_TITLE);
             CharSequence body=extras.getCharSequence(Notification.EXTRA_TEXT);if(body==null)body=extras.getCharSequence(Notification.EXTRA_BIG_TEXT);
             row.setTextViewText(R.id.widget_title,title==null?"Уведомление":title.toString());
-            String preview=body==null?"":body.toString();
+            String preview=CategoryPreview.text(s.getNotification(),body==null?"":body.toString());
             row.setTextViewText(R.id.widget_more,"");row.setViewVisibility(R.id.widget_more,View.GONE);
             if(group.getValue().size()>1){
                 LinkedHashSet<String> names=new LinkedHashSet<>();

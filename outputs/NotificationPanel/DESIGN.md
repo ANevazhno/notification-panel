@@ -1,5 +1,13 @@
 # Notification panel design
 
+## 0.11.26 — adaptive navigation and notification hierarchy
+
+Six top-level settings destinations: groups & filters, panel & gestures, appearance, sources & access, widget, updates. Show master/detail starting at 840 dp of usable width when the font scale also fits. Navigation collapses to a stack otherwise. The positive “show” switches invert the existing hide_* settings, not the persisted values. Group assignment still uses visible entries only; filters also list inactive exclusions so that hiding an app is reversible. Samples use fictitious data, not the active feed. Colorless glass retains its unpainted panel and ignores the saved opacity until a tint is chosen again.
+
+Show posting time separately from the count. The newest visible notification still determines the folded card. For Android MessagingStyle, preview the latest identifiable incoming message in the current array, without projecting replies or history. New opt-in text copies can store a bounded offset and length into their existing text; older copies continue to decode unchanged. No extra message text or action tokens are persisted. Provide a real mark-as-read action only if supplied, moving it to the menu when necessary. Keep app-wide assignment separate from individual dismissal. The clear confirmation describes its frozen target set by source.
+
+Listener permission and connection are distinct. A six-second rebind wait never counts as success. If the listener is down with permission still granted and Spleta enabled, retain available rows and display recovery above them. The widget status opens the panel. Manual OTA exposes a single next action; changing its source, viewing an offer, downloading and starting the installer are separate user decisions. The portal login remains inside the existing restricted WebView; the explicit connection control is below it.
+
 ## 0.11.11 — opt-in transfer from the system shade
 
 Operate mode: existing grouped settings gain “Только в нашей Шторке”. Off by default; enabled explicitly on the user's phone after installation. Eligible ordinary text cards that pass the panel filters are durably copied before NotificationListenerService cancellation. Calls, alarms, navigation, media sessions/transport, full-screen intents, ongoing/foreground/no-clear cards, Android/SystemUI, own service and other profiles remain in the system shade. Group summaries are never cancelled while any active child remains, protecting mixed groups.
