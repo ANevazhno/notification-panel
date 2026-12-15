@@ -511,8 +511,7 @@ public class PanelActivity extends Activity {
             header.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
             latest.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
             c.setOnClickListener(v->toggle.run());
-            // A cross-app category has no whole-stack swipe: each source card is still swipeable.
-            return stack;
+            return swipeStack(stack,key,entries,null);
         }
         header.setTag("group:"+key);header.setContentDescription(description+", свернуть");
         header.setFocusable(true);header.setOnClickListener(v->toggle.run());
@@ -522,7 +521,7 @@ public class PanelActivity extends Activity {
         if(entries.size()>max)c.addView(button("Ещё "+(entries.size()-max),()->{
             groupAdapter.prepareMotion(key);showAll.put(key,max+10);render();
         }));
-        return stack;
+        return swipeStack(stack,key,entries,header);
     }
     private void hideWhileSwipeSettles(List<StatusBarNotification> targets){
         pendingSwipe.add(targets,SystemClock.uptimeMillis());
@@ -530,15 +529,37 @@ public class PanelActivity extends Activity {
         handler.post(refreshAfterSwipe);
     }
     private View swipeStack(FrameLayout stack,String key,List<Entry> entries,View header){
-            List<StatusBarNotification> clearable=new ArrayList<>();for(Entry item:entries)if(item.sbn.isClearable())clearable.add(item.sbn);
-            if(clearable.isEmpty())return stack;
-            SwipeDismissLayout swipe=new SwipeDismissLayout(this,()->{
-                int minutes=prefs.getInt("stack_snooze_minutes",15);
-                if(!unlocked()||!(minutes>0?NotificationBridge.snoozeBatch(clearable,minutes*60000L):NotificationBridge.dismissBatch(clearable))){toast("Не удалось убрать стопку. Уведомления могли измениться — повторите свайп.");return false;}
-                hideWhileSwipeSettles(clearable);
-                if(clearable.size()==entries.size()){expanded.remove(key);showAll.remove(key);openedAt.remove(key);missingSince.remove(key);return true;}
-                return false;
-            });swipe.setTag("stack:"+key);swipe.setLayoutParams(new AbsListView.LayoutParams(-1,-2));stack.setLayoutParams(new LinearLayout.LayoutParams(-1,-2));swipe.addView(stack);if(header!=null)swipe.setGestureRegion(header);return swipe;
+        boolean category=CategoryModel.isCategoryKey(key);
+        List<StatusBarNotification> targets=new ArrayList<>();
+        for(Entry item:entries){
+            if(category?NotificationPolicy.canClearFromPanel(this,item.sbn):item.sbn.isClearable())targets.add(item.sbn);
+        }
+        if(targets.isEmpty())return stack;
+        SwipeDismissLayout swipe=new SwipeDismissLayout(this,()->{
+            if(!visible||!unlocked()||!access())return false;
+            long duration=prefs.getInt("stack_snooze_minutes",15)*60000L;
+            List<StatusBarNotification> accepted;
+            if(category){
+                accepted=NotificationBridge.swipeCategory(this,key,targets,duration);
+            }else{
+                boolean ok=duration>0?NotificationBridge.snoozeBatch(targets,duration):NotificationBridge.dismissBatch(targets);
+                accepted=ok?targets:Collections.emptyList();
+            }
+            if(accepted.isEmpty()){
+                toast("Не удалось убрать уведомления. Проверьте группу и повторите свайп.");
+                handler.post(refreshAfterSwipe);return false;
+            }
+            hideWhileSwipeSettles(accepted);
+            if(accepted.size()<targets.size())toast("Часть уведомлений изменилась или осталась в группе.");
+            // Restore the container if it still has protected or unaccepted rows.
+            if(accepted.size()!=entries.size())return false;
+            expanded.remove(key);showAll.remove(key);openedAt.remove(key);missingSince.remove(key);
+            return true;
+        });
+        swipe.setTag("stack:"+key);swipe.setLayoutParams(new AbsListView.LayoutParams(-1,-2));
+        stack.setLayoutParams(new LinearLayout.LayoutParams(-1,-2));swipe.addView(stack);
+        if(header!=null)swipe.setGestureRegion(header);
+        return swipe;
     }
     private String title(Notification n,String fallback){
         CharSequence t=n.extras.getCharSequence(Notification.EXTRA_CONVERSATION_TITLE);

@@ -1,5 +1,9 @@
 # Notification panel design
 
+## 0.11.34 — swipe a whole category
+
+A deliberate left swipe on a folded category or on the header of an expanded one uses the existing stack duration (default 15 minutes). The rows keep individual dismissal. Include eligible members behind «Ещё», not just the rendered rows. Revalidate exact instances against current visible membership and bulk-clear protections before dispatch. Android and local copies retain existing summary handling; direct SMS and Spleta are hidden separately, without changing their read state. Omit only accepted targets during callback latency. No change to app stack or widget settings.
+
 ## 0.11.33 — compact expanded groups
 
 Use one glass surface and inset horizontal dividers inside expanded categories and app stacks. Only a cross-app category needs source icons and labels on each row. Omit a duplicate or non-fitting app label before truncating a sender, keeping the source accessible. Reserve 48 dp for the overflow control and keep the two-line message below it at full width. Tapping the row invokes the existing open action if available, otherwise shows notification details. Real read/reply actions live in the menu. A drag beyond touch slop cancels taps on the row and its nested overflow control. A whole-category swipe is still disallowed. The folded card, filters and widget are unchanged. The comparison drawing is a concept, not device measurements.

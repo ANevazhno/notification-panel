@@ -105,6 +105,22 @@ public final class NotificationBridge extends NotificationListenerService {
         if(!other.isEmpty())ok=dismissBatch(other)&&ok;
         return ok;
     }
+    static List<StatusBarNotification> swipeCategory(android.content.Context context,String key,
+            List<StatusBarNotification> rendered,long durationMs){
+        CategoryModel settings=CategoryPreferences.load(context);
+        if(!settings.enabled||!CategoryModel.isCategoryKey(key)||durationMs<0)return Collections.emptyList();
+        List<StatusBarNotification> eligible=new ArrayList<>();
+        // Re-run the same filtering and summary suppression as the panel. A previously
+        // visible summary may now have a child that arrived during the animation.
+        for(NotificationPolicy.Entry item:Grouping.visibleItems(NotificationPolicy.entries(context,snapshot()))){
+            StatusBarNotification s=item.sbn;
+            if(key.equals(settings.displayKey(CategoryPreferences.sourceKey(s),item.appKey()))
+                    &&NotificationPolicy.canClearFromPanel(context,s)&&isCurrent(s))eligible.add(s);
+        }
+        return SwipeBatch.apply(rendered,eligible,s->SmsSource.owns(s)?SwipeBatch.Source.SMS:
+                SpletaSource.owns(s)?SwipeBatch.Source.SPLETA:SwipeBatch.Source.ANDROID_AND_COPIES,
+                batch->handleBatch(batch,durationMs));
+    }
     public static boolean dismissBatch(List<StatusBarNotification> expected) {return handleBatch(expected,0);}
     public static boolean snoozeBatch(List<StatusBarNotification> expected,long durationMs) {if(durationMs<=0)return false;return handleBatch(expected,durationMs);}
     private static boolean handleBatch(List<StatusBarNotification> expected,long durationMs) {

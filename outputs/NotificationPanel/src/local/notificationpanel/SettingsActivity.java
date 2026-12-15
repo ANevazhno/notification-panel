@@ -22,7 +22,7 @@ public final class SettingsActivity extends Activity {
         HOME("Настройки"), GROUPS("Группы и фильтры"), PANEL("Панель и жесты"),
         APPEARANCE("Оформление"), SOURCES("Источники и доступ"), WIDGET("Виджет"), UPDATES("Обновления"),
         APPS("Распределить приложения"), GROUP("Группа"), ADD_APP("Добавить приложение"), FILTERS("Что показывать"),
-        ROWS("Карточек при раскрытии"), SWIPE("Смахивание стопки"), POSITION(PanelPlacement.LABEL),
+        ROWS("Карточек при раскрытии"), SWIPE("Смахивание групп и стопок"), POSITION(PanelPlacement.LABEL),
         TINT("Оттенок стекла"), TRANSPARENCY("Прозрачность фона");
         final String title;
         Page(String title){this.title=title;}
@@ -461,7 +461,7 @@ public final class SettingsActivity extends Activity {
     private void panelPage(){
         section("");edge=toggle("Боковая кнопка",EdgePanelService.running(),on->{if(on)enableEdge();else EdgePanelService.stop(this);});
         edgeState=hint("");section("");link(Page.ROWS,rowsLabel());link(Page.SWIPE,swipeLabel());
-        hint("Настройка смахивания действует на стопку приложения. Целую категорию смахнуть нельзя. Отдельная карточка убирается свайпом влево.");
+        hint("Смахните влево свёрнутую группу или заголовок раскрытой группы. Настройка действует и на стопки приложений. Свайп по сообщению убирает только его.");
     }
     private void appearancePage(){
         int tint=tint(),level=transparency();
