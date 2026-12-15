@@ -21,13 +21,17 @@ jobs:
         id: assets
         shell: bash
         run: |
-          set -euo pipefail
+          set -eEuo pipefail
+          step='release branch name'
+          trap 'echo "::error::OTA validation failed at ${step} (line ${LINENO})"' ERR
           tag=${GITHUB_REF_NAME#ota/}
           [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
           version=${tag#v}
+          step='source commit on main'
           target=$(git rev-parse HEAD^)
-          git fetch origin main
+          git fetch --no-tags origin refs/heads/main
           git merge-base --is-ancestor "$target" FETCH_HEAD
+          step='manifest and checksum'
           apk=".ota/NotificationPanel-$version.apk"
           export version tag target apk
           python3 - <<'PY'
@@ -43,9 +47,15 @@ jobs:
           assert isinstance(meta['notes'], str) and meta['notes'].strip()
           pathlib.Path(os.environ['RUNNER_TEMP'],'ota-notes.md').write_text(meta['notes'], encoding='utf-8')
           PY
-          sdk_tools=$(printf '%s\n' "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
+          step='Android build tools discovery'
+          sdk_tools=$(for dir in "$ANDROID_HOME"/build-tools/*; do
+            if [[ -x "$dir/apksigner" && -x "$dir/aapt2" ]]; then printf '%s\n' "$dir"; fi
+          done | sort -V | tail -1)
+          [[ -n "$sdk_tools" ]]
+          step='APK signature verification'
           cert=$("$sdk_tools/apksigner" verify --print-certs "$apk" | awk '/^Signer #1 certificate SHA-256 digest: / {print $NF}')
           [[ "$cert" == 0acfc4f12d2aca340d9069df2e83f0e18a25f8af782429e74980c3d01e2745fe ]]
+          step='signed APK package and version'
           code=$(jq -er .versionCode .ota/latest.json)
           badging=$("$sdk_tools/aapt2" dump badging "$apk")
           [[ "$badging" == "package: name='local.notificationpanel' versionCode='$code' versionName='$version'"* ]]
