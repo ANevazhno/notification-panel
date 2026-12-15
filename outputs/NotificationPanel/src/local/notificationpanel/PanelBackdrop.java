@@ -29,7 +29,7 @@ final class PanelBackdrop {
         blurAvailable=available;
         if(activity.isDestroyed())return;
         // Blur-behind affects the whole window, including the area outside a narrow panel.
-        boolean enabled=available&&!compact&&transparency!=0;
+        boolean enabled=available&&!compact&&PanelGlass.translucentBackdrop(tint,transparency);
         Window window=activity.getWindow();
         window.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
         if(Build.VERSION.SDK_INT>=31){

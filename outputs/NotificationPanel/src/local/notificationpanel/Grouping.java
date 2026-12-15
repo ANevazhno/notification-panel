@@ -9,6 +9,10 @@ public final class Grouping {
         boolean summary(); boolean excluded(); long time();
     }
     public static <T extends Entry> LinkedHashMap<String, List<T>> group(Collection<T> input) {
+        return group(input, Entry::appKey);
+    }
+    public static <T extends Entry> LinkedHashMap<String, List<T>> group(
+            Collection<T> input, java.util.function.Function<? super T,String> displayKey) {
         Map<String,T> unique = new LinkedHashMap<>();
         for (T e : input) unique.put(e.key(), e);
         Set<String> childGroups = new HashSet<>();
@@ -22,7 +26,7 @@ public final class Grouping {
         }
         items.sort((a,b)->Long.compare(b.time(),a.time()));
         LinkedHashMap<String,List<T>> groups = new LinkedHashMap<>();
-        for (T e : items) groups.computeIfAbsent(e.appKey(), k->new ArrayList<>()).add(e);
+        for (T e : items) groups.computeIfAbsent(displayKey.apply(e), k->new ArrayList<>()).add(e);
         return groups;
     }
 }

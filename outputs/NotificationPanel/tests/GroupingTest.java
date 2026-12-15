@@ -27,6 +27,12 @@ public class GroupingTest {
         check(!out.containsKey("0:music"),"Do not expose summary for excluded children");
         check(out.keySet().iterator().next().equals("0:compass"),"Order applications by newest notification");
         check(Grouping.group(Collections.<E>emptyList()).isEmpty(),"Empty state");
-        System.out.println("PASS: grouping, updates, summaries, profiles, exclusions, ordering, empty state");
+        List<E> categories=new ArrayList<>(input);
+        categories.add(new E("orphan","0:another","one",true,false,16));
+        Map<String,List<E>> categorized=Grouping.group(categories,e->"one display group");
+        List<E> merged=categorized.get("one display group");
+        check(categorized.size()==1&&merged.size()==5,"Combine apps only after native summary and exclusion logic");
+        check(merged.get(0).key().equals("orphan")&&merged.get(1).key().equals("chat2")&&merged.get(2).key().equals("work"),"Cross-app order and original identities");
+        System.out.println("PASS: grouping, updates, summaries, profiles, exclusions, ordering, empty state, custom display grouping");
     }
 }

@@ -15,7 +15,9 @@ import java.util.*;
 
 public class PanelActivity extends Activity {
     private static final int BG=PanelColors.BACKGROUND, CARD=PanelColors.SURFACE, TEXT=PanelColors.TEXT, MUTED=PanelColors.MUTED, BLUE=PanelColors.ACCENT;
+    private static final String CATEGORY_PREFIX="category:";
     private SharedPreferences prefs;
+    private CategoryModel categories;
     private LinearLayout root, list;
     private FrameLayout panelHost;
     private int glassTint=PanelGlass.DEFAULT_TINT;
@@ -96,7 +98,7 @@ public class PanelActivity extends Activity {
         backdrop.setAppearance(compact,glassTint,PanelGlass.transparency(prefs.getInt(PanelGlass.TRANSPARENCY,PanelGlass.DEFAULT_TRANSPARENCY)));
     }
     @Override public void onConfigurationChanged(android.content.res.Configuration config){super.onConfigurationChanged(config);applyPlacement(config);}
-    @Override public void onResume(){super.onResume();applyPlacement(getResources().getConfiguration());visible=true;readingOrder.clear();NotificationBridge.watch(observer);SpletaSource.sync(true,null);render();music.start();weather.resume();handler.post(tick);if(prefs.getBoolean("edge_pending",false)&&Settings.canDrawOverlays(this))handler.post(this::enableEdge);}
+    @Override public void onResume(){super.onResume();applyPlacement(getResources().getConfiguration());visible=true;readingOrder.clear();reloadCategories();NotificationBridge.watch(observer);SpletaSource.sync(true,null);render();music.start();weather.resume();handler.post(tick);if(prefs.getBoolean("edge_pending",false)&&Settings.canDrawOverlays(this))handler.post(this::enableEdge);}
     @Override public void onPause(){visible=false;if(music!=null)music.stop();weather.pause();NotificationBridge.unwatch(observer);handler.removeCallbacks(tick);handler.removeCallbacks(expireMissing);handler.removeCallbacks(refreshAfterSwipe);super.onPause();}
     @Override public void onRequestPermissionsResult(int code,String[] permissions,int[] results){super.onRequestPermissionsResult(code,permissions,results);if(code==735&&results.length>0&&results[0]==0)startForegroundService(new Intent(this,SpletaPushService.class));if(code==421){prefs.edit().putBoolean("edge_pending",false).apply();if(results.length>0&&results[0]==android.content.pm.PackageManager.PERMISSION_GRANTED)enableEdge();else toast("Боковая панель не включена: нужно разрешить служебное уведомление.");}if(code==420){if(results.length>0&&results[0]==android.content.pm.PackageManager.PERMISSION_GRANTED)weather.refresh(true);else toast("Без местоположения температура недоступна. Разрешение можно выдать в настройках Android.");}}
     private boolean unlocked(){KeyguardManager k=getSystemService(KeyguardManager.class);return k!=null&&!k.isDeviceLocked();}
@@ -111,6 +113,19 @@ public class PanelActivity extends Activity {
     private boolean access(){
         NotificationManager nm=getSystemService(NotificationManager.class);
         return nm!=null&&nm.isNotificationListenerAccessGranted(new ComponentName(this,NotificationBridge.class));
+    }
+    private boolean categorized(){return categories!=null&&categories.enabled;}
+    private void reloadCategories(){
+        boolean wasCategorized=categorized();
+        categories=CategoryPreferences.load(this);
+        if(wasCategorized||categorized())groupAdapter.cache.clear();
+        if(wasCategorized!=categorized()){
+            expanded.clear();showAll.clear();openedAt.clear();missingSince.clear();
+            groupAdapter.clear();
+        }
+    }
+    private String categoryKey(Entry entry){
+        return CATEGORY_PREFIX+categories.groupFor(CategoryPreferences.sourceKey(entry.sbn)).id;
     }
     private void render(){
         if(scroll==null){
@@ -140,6 +155,12 @@ public class PanelActivity extends Activity {
         root.addView(groupList,new LinearLayout.LayoutParams(-1,0,1));
         }
         if(weatherLabel!=null){View weatherBox=(View)weatherLabel.getParent();weatherBox.setContentDescription("Погода: "+weather.label()+", "+weather.placeLabel()+". Открыть сведения");}
+        // On unpainted glass, retain a small text shadow without dimming the wallpaper.
+        float shadow=PanelGlass.colorless(glassTint)?dp(3):0;
+        clockLabel.setShadowLayer(shadow,0,dp(1),Color.BLACK);
+        dateLabel.setShadowLayer(shadow,0,dp(1),Color.BLACK);
+        weatherLabel.setShadowLayer(shadow,0,dp(1),Color.BLACK);
+        weatherPlaceLabel.setShadowLayer(shadow,0,dp(1),Color.BLACK);
         int mode=!unlocked()?0:demo?1:!access()?2:(!NotificationBridge.connected()&&!SpletaSource.enabled())?3:4;
         groupList.setVisibility(mode==4?View.VISIBLE:View.GONE);scroll.setVisibility(mode==4?View.GONE:View.VISIBLE);
         if(mode!=4){clearTargets=Collections.emptyList();clearAll.setVisibility(View.GONE);if(renderMode==mode)return;list.removeAllViews();groupAdapter.clear();}renderMode=mode;
@@ -158,7 +179,16 @@ public class PanelActivity extends Activity {
         List<Entry> entries=new ArrayList<>();
         List<StatusBarNotification> snapshot=NotificationBridge.snapshot();
         for(StatusBarNotification s:snapshot) entries.add(new Entry(s));
-        LinkedHashMap<String,List<Entry>> groups=Grouping.group(entries);
+        boolean byCategory=categorized();
+        LinkedHashMap<String,List<Entry>> groups=byCategory?Grouping.group(entries,this::categoryKey):Grouping.group(entries);
+        if(byCategory){
+            LinkedHashMap<String,List<Entry>> ordered=new LinkedHashMap<>();
+            for(CategoryModel.Group category:categories.groups){
+                String key=CATEGORY_PREFIX+category.id;
+                if(groups.containsKey(key))ordered.put(key,groups.get(key));
+            }
+            groups=ordered;
+        }
         long swipeNow=SystemClock.uptimeMillis();
         long swipeExpiry=pendingSwipe.update(snapshot,swipeNow);
         handler.removeCallbacks(refreshAfterSwipe);
@@ -167,7 +197,9 @@ public class PanelActivity extends Activity {
             groups.values().removeIf(es->{es.removeIf(e->pendingSwipe.contains(e.sbn));return es.isEmpty();});
             handler.postAtTime(refreshAfterSwipe,swipeExpiry);
         }
-        String focus=requestedGroup;
+        // Widget intents still identify the original app/profile; only open a category
+        // if it actually contains a visible notification from that source.
+        String focus=byCategory?categoryFocus(groups,requestedGroup):requestedGroup;
         if(focus!=null&&groups.containsKey(focus)){expanded.add(focus);openedAt.put(focus,SystemClock.elapsedRealtime());requestedGroup=null;}
         // Apps may cancel and repost all remaining notifications after a read action.
         // Keep UI state briefly, but never keep obsolete notification content or actions.
@@ -181,7 +213,7 @@ public class PanelActivity extends Activity {
         }
         missingSince.keySet().retainAll(expanded);
         if(nextExpiry!=Long.MAX_VALUE)handler.postDelayed(expireMissing,nextExpiry);
-        if(expanded.isEmpty()){readingOrder.clear();readingOrder.addAll(keys);}
+        if(byCategory||expanded.isEmpty()){readingOrder.clear();readingOrder.addAll(keys);}
         else{
             readingOrder.removeIf(k->!keys.contains(k)&&!expanded.contains(k));
             for(String key:keys)if(!readingOrder.contains(key))readingOrder.add(key);
@@ -197,8 +229,15 @@ public class PanelActivity extends Activity {
         }
         clearTargets=targets;
         clearAll.setVisibility(targets.isEmpty()?View.GONE:View.VISIBLE);
-        groupList.setContentDescription(count+" "+plural(count,"уведомление","уведомления","уведомлений")+" · "+groups.size()+" "+plural(groups.size(),"приложение","приложения","приложений"));
+        groupList.setContentDescription(count+" "+plural(count,"уведомление","уведомления","уведомлений")+" · "+groups.size()+" "+
+                (byCategory?plural(groups.size(),"группа","группы","групп"):plural(groups.size(),"приложение","приложения","приложений")));
         groupAdapter.update(groups,focus);
+    }
+    private String categoryFocus(Map<String,List<Entry>> groups,String source){
+        if(source==null)return null;
+        for(Map.Entry<String,List<Entry>> group:groups.entrySet())
+            for(Entry entry:group.getValue())if(source.equals(entry.app))return group.getKey();
+        return null;
     }
     private final class GroupAdapter extends BaseAdapter {
         private final List<String> keys=new ArrayList<>();
@@ -215,7 +254,7 @@ public class PanelActivity extends Activity {
             String key=keys.get(p);List<Entry> entries=data.get(key);CachedCard cached=cache.get(key);
             if(cached==null||!cached.same(key,entries)){
                 int previousHeight=key.equals(motionGroup)?motionHeight:0;
-                cached=new CachedCard();cached.entries=new ArrayList<>(entries);cached.open=expanded.contains(key);cached.limit=showAll.getOrDefault(key,prefs.getInt("rows",3));cached.view=appCard(key,entries);cache.put(key,cached);
+                cached=new CachedCard();cached.entries=new ArrayList<>(entries);cached.open=expanded.contains(key);cached.limit=showAll.getOrDefault(key,prefs.getInt("rows",3));cached.view=categorized()?categoryCard(key,entries):appCard(key,entries);cache.put(key,cached);
                 if(key.equals(motionGroup)){
                     motionGroup=null;
                     if(previousHeight>0&&android.animation.ValueAnimator.areAnimatorsEnabled())cached.view=new GroupMotionLayout(PanelActivity.this,cached.view,previousHeight,cached.open);
@@ -300,6 +339,81 @@ public class PanelActivity extends Activity {
         if(entries.size()>max)c.addView(button("Ещё "+(entries.size()-max),()->{groupAdapter.prepareMotion(key);showAll.put(key,max+10);render();}));
         return swipeStack(stack,key,entries,header);
     }
+    private int categoryIcon(String id){
+        switch(id){
+            case CategoryModel.MESSAGES:return R.drawable.ic_category_messages;
+            case CategoryModel.MAIL:return R.drawable.ic_category_mail;
+            case CategoryModel.PURCHASES:return R.drawable.ic_category_purchases;
+            default:return R.drawable.ic_category_other;
+        }
+    }
+    private View categoryCard(String key,List<Entry> entries){
+        builtCards++;
+        Entry first=entries.get(0);
+        CategoryModel.Group category=categories.groupFor(CategoryPreferences.sourceKey(first.sbn));
+        boolean open=expanded.contains(key);
+        FrameLayout stack=new FrameLayout(this);
+        stack.setTag(key);stack.setLayoutParams(new AbsListView.LayoutParams(-1,-2));
+        stack.setPadding(0,0,0,dp(6));
+        int layers=open?0:Math.min(2,entries.size()-1);
+        for(int i=layers;i>0;i--){
+            View layer=new View(this);layer.setBackground(shape(PanelGlass.stack(glassTint,i==2),19));
+            FrameLayout.LayoutParams lp=new FrameLayout.LayoutParams(-1,dp(25),Gravity.BOTTOM);
+            lp.setMargins(dp(i*8),0,dp(i*8),dp((layers-i)*4));stack.addView(layer,lp);
+        }
+        LinearLayout c=column();c.setPadding(dp(12),dp(6),dp(12),dp(8));
+        c.setBackground(PanelGlass.card(glassTint,dp(20),dp(1)));
+        FrameLayout.LayoutParams cp=new FrameLayout.LayoutParams(-1,-2);
+        cp.bottomMargin=dp(layers*4);stack.addView(c,cp);
+        LinearLayout header=new LinearLayout(this);header.setGravity(Gravity.CENTER_VERTICAL);
+        header.setMinimumHeight(dp(open?48:32));
+        ImageView icon=new ImageView(this);icon.setImageResource(categoryIcon(category.id));
+        icon.setBackground(shape(PanelColors.BADGE,7));icon.setPadding(dp(4),dp(4),dp(4),dp(4));
+        icon.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        LinearLayout.LayoutParams ip=new LinearLayout.LayoutParams(dp(26),dp(26));ip.rightMargin=dp(10);header.addView(icon,ip);
+        TextView label=cardText(category.name,16,TEXT);label.setTypeface(Typeface.create("sans-serif-medium",0));
+        label.setMaxLines(1);label.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        header.addView(label,new LinearLayout.LayoutParams(0,-2,1));
+        TextView badge=cardText(String.valueOf(entries.size()),13,MUTED);badge.setPadding(dp(8),0,dp(3),0);header.addView(badge);
+        String description=category.name+", "+entries.size()+" "+plural(entries.size(),"уведомление","уведомления","уведомлений");
+        Runnable toggle=()->{
+            groupAdapter.prepareMotion(key);
+            if(open){expanded.remove(key);showAll.remove(key);}
+            else{expanded.add(key);openedAt.put(key,SystemClock.elapsedRealtime());}
+            render();
+        };
+        c.addView(header);
+        if(!open){
+            String preview=appName(first.sbn)+" · "+title(first.n);
+            TextView latest=cardText(preview,14,PanelColors.BODY);latest.setMaxLines(2);
+            latest.setEllipsize(android.text.TextUtils.TruncateAt.END);latest.setPadding(0,dp(5),0,dp(2));c.addView(latest);
+            Set<String> seen=new HashSet<>();seen.add(first.app);
+            List<String> others=new ArrayList<>();int extra=0;
+            for(Entry item:entries)if(seen.add(item.app)){
+                if(others.size()<3)others.add(appName(item.sbn));else extra++;
+            }
+            String sources=others.isEmpty()?"":"Ещё: "+android.text.TextUtils.join(", ",others)+(extra>0?" +"+extra:"");
+            if(!sources.isEmpty()){
+                TextView text=cardText(sources,12,MUTED);text.setMaxLines(1);
+                text.setEllipsize(android.text.TextUtils.TruncateAt.END);c.addView(text);
+            }
+            c.setMinimumHeight(dp(83));c.setTag("group:"+key);c.setFocusable(true);
+            c.setContentDescription(description+". "+preview+(sources.isEmpty()?"":". "+sources)+". Раскрыть");
+            header.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
+            latest.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+            c.setOnClickListener(v->toggle.run());
+            // A cross-app category has no whole-stack swipe: each source card is still swipeable.
+            return stack;
+        }
+        header.setTag("group:"+key);header.setContentDescription(description+", свернуть");
+        header.setFocusable(true);header.setOnClickListener(v->toggle.run());
+        int max=showAll.getOrDefault(key,prefs.getInt("rows",3));
+        for(int i=0;i<Math.min(entries.size(),max);i++)child(c,entries.get(i),true);
+        if(entries.size()>max)c.addView(button("Ещё "+(entries.size()-max),()->{
+            groupAdapter.prepareMotion(key);showAll.put(key,max+10);render();
+        }));
+        return stack;
+    }
     private void hideWhileSwipeSettles(List<StatusBarNotification> targets){
         pendingSwipe.add(targets,SystemClock.uptimeMillis());
         handler.removeCallbacks(refreshAfterSwipe);
@@ -326,14 +440,32 @@ public class PanelActivity extends Activity {
         }
         return t==null||t.length()==0?"Содержимое недоступно или скрыто Android":t.toString();
     }
-    private void child(LinearLayout parent,Entry e){
+    private void child(LinearLayout parent,Entry e){child(parent,e,false);}
+    private void child(LinearLayout parent,Entry e,boolean showSource){
+        if(showSource){
+            LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,-2);lp.bottomMargin=dp(6);
+            LinearLayout card=column();card.setPadding(dp(9),dp(7),dp(9),dp(2));
+            card.setBackground(PanelGlass.card(glassTint,dp(13),dp(1)));parent.addView(card,lp);parent=card;
+        }
         LinearLayout content=e.sbn.isClearable()?new SwipeDismissLayout(this,()->{
             if(!current(e)||!NotificationBridge.dismiss(e.key()))return false;
             hideWhileSwipeSettles(Collections.singletonList(e.sbn));
             return true;
         }):column();
         parent.addView(content,new LinearLayout.LayoutParams(-1,-2));parent=content;
-        View line=new View(this);line.setBackgroundColor(PanelColors.DIVIDER);LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,dp(1));lp.topMargin=dp(2);lp.bottomMargin=dp(2);parent.addView(line,lp);
+        if(showSource){
+            LinearLayout source=new LinearLayout(this);source.setGravity(Gravity.CENTER_VERTICAL);
+            try{
+                ImageView icon=new ImageView(this);
+                icon.setImageDrawable(SmsSource.owns(e.sbn)?getDrawable(R.drawable.ic_sms):SpletaSource.owns(e.sbn)?getDrawable(R.drawable.ic_spleta):appIcon(e.sbn.getPackageName()));
+                icon.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+                LinearLayout.LayoutParams ip=new LinearLayout.LayoutParams(dp(20),dp(20));ip.rightMargin=dp(7);source.addView(icon,ip);
+            }catch(Exception ignored){}
+            TextView app=cardText(appName(e.sbn),12,MUTED);app.setMaxLines(1);app.setEllipsize(android.text.TextUtils.TruncateAt.END);
+            source.addView(app,new LinearLayout.LayoutParams(0,-2,1));parent.addView(source);
+        }else{
+            View line=new View(this);line.setBackgroundColor(PanelColors.DIVIDER);LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,dp(1));lp.topMargin=dp(2);lp.bottomMargin=dp(2);parent.addView(line,lp);
+        }
         LinearLayout headingRow=new LinearLayout(this);headingRow.setGravity(Gravity.CENTER_VERTICAL);
         TextView t=cardText(title(e.n),15,TEXT);t.setTypeface(Typeface.create("sans-serif-medium",0));t.setTag("title:"+e.key());t.setMaxLines(1);t.setEllipsize(android.text.TextUtils.TruncateAt.END);headingRow.addView(t,new LinearLayout.LayoutParams(0,-2,1));
         TextView at=cardText(android.text.format.DateFormat.getTimeFormat(this).format(new Date(e.time())),11,MUTED);at.setPadding(dp(8),0,0,0);headingRow.addView(at);parent.addView(headingRow);
