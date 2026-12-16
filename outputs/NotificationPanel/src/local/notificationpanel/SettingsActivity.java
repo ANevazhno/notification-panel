@@ -337,7 +337,7 @@ public final class SettingsActivity extends Activity {
         for(CategoryModel.Group category:settings.groups)categoryRow(settings,category,visible);
         action("+  Добавить группу",ACCENT,()->editCategory(null));
         section("");link(Page.FILTERS,"Фильтры");
-        hint(settings.enabled?"Приложения без назначения попадают в «Остальные». Чтобы показывать приложение отдельно, выберите «Без раздела».":
+        hint(settings.enabled?"Пока вы не выберете группу, уведомления приложения будут в общем списке под группами. Группу «Остальные» можно выбрать вручную.":
                 "Назначения сохраняются. Чтобы увидеть категории в Шторке, выберите «По группам».");
     }
     private void categoryRow(CategoryModel settings,CategoryModel.Group category,Map<String,String> visible){

@@ -1,5 +1,9 @@
 # Notification panel design
 
+## 0.11.37 — unassigned sources in the general list
+
+In category mode, a source with no saved assignment uses its app/profile key, just like «Без раздела». The general list follows nonempty sections, newest stack first, with no extra heading. «Остальные» remains a selectable section, and its ID is now persisted like any other assignment. Confirmed deletion of a custom category still transfers its members to «Остальные». Older builds discarded explicit Other selections; those are indistinguishable from no assignment. No automatic guesses or changes to notification data.
+
 ## 0.11.36 — larger weather and stacked controls
 
 Approved lower layout in `previews/weather-size.png`: clock and date on the left, weather in a 128 dp slot with a 60 dp glyph, up to 36 dp temperature and a 14 sp caption. Narrow windows below 360 dp scale the slot and glyph down. Time keeps the 64 dp maximum. Settings and clear share one 48 dp column, each retaining a 48 dp touch target. Clear is invisible, not removed, when there are no eligible notifications. Preserve the confirmation and the entire weather tap target. This supersedes 0.11.35 sizing.

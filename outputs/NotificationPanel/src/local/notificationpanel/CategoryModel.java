@@ -58,12 +58,13 @@ final class CategoryModel {
         Map<String,String> apps=new LinkedHashMap<>();
         for(Map.Entry<String,String> entry:assignments.entrySet()){
             String source=entry.getKey(),target=entry.getValue();
-            if(source!=null&&!source.isEmpty()&&!OTHER.equals(target)&&known.containsKey(target))apps.put(source,target);
+            if(source!=null&&!source.isEmpty()&&known.containsKey(target))apps.put(source,target);
         }
         this.assignments=Collections.unmodifiableMap(apps);
     }
 
-    Group groupFor(String sourceKey){return byId.getOrDefault(assignments.get(sourceKey),OTHER_GROUP);}
+    // No saved choice: keep the original app/profile stack. OTHER is an explicit group.
+    Group groupFor(String sourceKey){return byId.getOrDefault(assignments.get(sourceKey),STANDALONE_OPTION);}
     String displayKey(String sourceKey,String appKey){
         Group target=groupFor(sourceKey);
         return !enabled||target.standalone()?appKey:CATEGORY_PREFIX+target.id;
@@ -84,7 +85,7 @@ final class CategoryModel {
     CategoryModel withAssignment(String source,String id){
         if(source==null||source.isEmpty()||!byId.containsKey(id))return this;
         Map<String,String> apps=new LinkedHashMap<>(assignments);
-        if(OTHER.equals(id))apps.remove(source);else apps.put(source,id);
+        apps.put(source,id);
         return new CategoryModel(enabled,customGroups,apps);
     }
 
@@ -104,7 +105,10 @@ final class CategoryModel {
         if(!isCustomId(id)||!byId.containsKey(id))return this;
         List<Group> custom=new ArrayList<>(customGroups);
         custom.removeIf(g->g.id.equals(id));
-        return new CategoryModel(enabled,custom,assignments);
+        // Keep the transfer promised by the delete confirmation, not the new default.
+        Map<String,String> apps=new LinkedHashMap<>(assignments);
+        apps.replaceAll((source,group)->id.equals(group)?OTHER:group);
+        return new CategoryModel(enabled,custom,apps);
     }
 
     private static boolean isCustomId(String id){return id!=null&&id.startsWith(CUSTOM_PREFIX)&&id.length()>CUSTOM_PREFIX.length();}
