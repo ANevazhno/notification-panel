@@ -31,8 +31,11 @@ def make(apk, notes, tag):
     sdk = HERE.parents[1] / '.build-reference/sdk/build-tools/36.0.0/android-16'
     tools = Path(os.environ.get('BUILD_TOOLS', sdk))
     java = Path(os.environ.get('JAVA_HOME', HERE.parents[1] / '.build-reference/jdk/jdk-17.0.21+9')) / 'bin/java'
-    sig = subprocess.check_output([java, '-jar', tools/'lib/apksigner.jar', 'verify', '--print-certs', apk], text=True)
-    require(re.findall(r'^Signer #\d+ certificate SHA-256 digest: ([0-9a-f]+)$', sig, re.M) == [CERT], 'Unexpected APK signer')
+    signer = [tools/'apksigner'] if os.access(tools/'apksigner',os.X_OK) and os.environ.get('GITHUB_ACTIONS') else [java,'-jar',tools/'lib/apksigner.jar']
+    sig = subprocess.check_output([*signer,'verify','--verbose','--print-certs',apk],text=True)
+    lines = [line for line in sig.splitlines() if re.search(r'signer.*certificate sha-256 digest:',line,re.I)]
+    digests = {re.sub('[^0-9a-fA-F]','',line.split()[-1]).lower() for line in lines}
+    require(digests == {CERT}, 'Unexpected APK signer: '+str(digests))
     badging = subprocess.check_output([tools/'aapt2','dump','badging',apk], text=True)
     require(badging.startswith(f"package: name='{APP}' versionCode='{code}' versionName='{name}' "), 'APK metadata differs from X source')
     return dict(packageName=APP, versionName=name, versionCode=code, notes=notes,

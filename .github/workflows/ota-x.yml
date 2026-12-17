@@ -23,6 +23,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          trap 'echo "::error::X validation failed at line $LINENO"' ERR
           tag=${GITHUB_REF_NAME#ota/}
           [[ "$tag" =~ ^x-v[0-9]+\.[0-9]+\.[0-9]+$ ]]
           apk=".ota/ShtorkaX-${tag#x-v}.apk"
@@ -36,7 +37,10 @@ jobs:
           done | sort -V | tail -1)
           [[ -n "$BUILD_TOOLS" ]]
           export BUILD_TOOLS
-          python3 outputs/ShtorkaX/ota.py "$apk" .ota/latest.json --check --tag "$tag"
+          if [[ -x "$ANDROID_HOME/build-tools/36.0.0/apksigner" ]]; then BUILD_TOOLS="$ANDROID_HOME/build-tools/36.0.0"; fi
+          python3 outputs/ShtorkaX/ota.py "$apk" .ota/latest.json --check --tag "$tag" 2>"$RUNNER_TEMP/check-x.log" || {
+            tail -1 "$RUNNER_TEMP/check-x.log" | sed 's/^/::error::Verifier: /'; exit 1;
+          }
           jq -r .notes .ota/latest.json > "$RUNNER_TEMP/notes-x.md"
           printf 'TAG=%s\nAPK=%s\nTARGET=%s\n' "$tag" "$apk" "$target" >> "$GITHUB_ENV"
       - name: Publish prerelease, verify both assets, then advance only the X feed
