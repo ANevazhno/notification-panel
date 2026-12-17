@@ -28,6 +28,9 @@ def make(apk, notes, tag):
     require(0 < code <= 2100000000 and (tag is None or tag == 'x-v'+name), 'Unexpected X tag or code')
     require(isinstance(notes,str) and notes.strip() and len(notes.encode('utf-16-le')) <= 20000, 'Invalid release notes')
     require(apk.name == f'ShtorkaX-{name}.apk' and not apk.is_symlink() and 0 < apk.stat().st_size <= 64*1024**2, 'Invalid APK file')
+    from zipfile import ZipFile
+    with ZipFile(apk) as archive:
+        require(not any('x_private' in n for n in archive.namelist()), 'Private tablet APK is not eligible for publication')
     sdk = HERE.parents[1] / '.build-reference/sdk/build-tools/36.0.0/android-16'
     tools = Path(os.environ.get('BUILD_TOOLS', sdk))
     java = Path(os.environ.get('JAVA_HOME', HERE.parents[1] / '.build-reference/jdk/jdk-17.0.21+9')) / 'bin/java'

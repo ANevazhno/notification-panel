@@ -1,8 +1,12 @@
-<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="local.shtorkax" android:versionCode="3" android:versionName="0.3.0">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="local.shtorkax" android:versionCode="9" android:versionName="0.8.1">
     <uses-sdk android:minSdkVersion="28" android:targetSdkVersion="36" />
     <!-- Wi-Fi tablets can use the panel with neither telephony nor location hardware. -->
     <uses-feature android:name="android.hardware.telephony" android:required="false" />
     <uses-feature android:name="android.hardware.location" android:required="false" />
+    <uses-feature android:name="android.hardware.camera" android:required="false" />
+    <uses-feature android:name="android.hardware.camera.any" android:required="false" />
+    <uses-feature android:name="android.hardware.camera.autofocus" android:required="false" />
+    <uses-permission android:name="android.permission.CAMERA" />
     <uses-permission android:name="android.permission.READ_SMS" />
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
@@ -13,8 +17,13 @@
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
-    <queries><intent><action android:name="android.intent.action.SENDTO"/><data android:scheme="smsto"/></intent><intent><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent></queries>
-    <application android:name="local.notificationpanel.PanelApplication" android:label="Шторка X" android:icon="@mipmap/ic_launcher" android:roundIcon="@mipmap/ic_launcher" android:theme="@style/PanelTheme" android:allowBackup="false" android:usesCleartextTraffic="false" android:supportsRtl="true">
+    <queries>
+        <package android:name="com.happproxy"/>
+        <package android:name="llc.itdev.incy"/>
+        <intent><action android:name="android.net.VpnService"/></intent>
+        <package android:name="com.openai.chatgpt"/><package android:name="com.tailscale.ipn"/><package android:name="ru.yandex.music"/><intent><action android:name="android.intent.action.SENDTO"/><data android:scheme="smsto"/></intent><intent><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent></queries>
+    <application android:name="local.notificationpanel.PanelApplication" android:label="Шторка X" android:icon="@mipmap/ic_launcher" android:roundIcon="@mipmap/ic_launcher" android:theme="@style/PanelTheme" android:allowBackup="false" android:usesCleartextTraffic="true" android:supportsRtl="true">
+        <activity android:name="local.notificationpanel.XPairActivity" android:exported="false" android:hardwareAccelerated="true" android:windowSoftInputMode="adjustResize" />
         <receiver android:name="local.notificationpanel.PanelWidget" android:label="Шторка X · Уведомления" android:exported="false">
             <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE"/></intent-filter>
             <meta-data android:name="android.appwidget.provider" android:resource="@xml/panel_widget"/>
