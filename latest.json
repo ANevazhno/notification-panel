@@ -1,8 +1,8 @@
 {
   "packageName": "local.shtorkax",
-  "versionName": "0.3.0",
-  "versionCode": 3,
-  "notes": "Шторка X получила отдельный раздел «Настройки → Обновления». Проверка и загрузка запускаются только по кнопке. Установку нужно подтвердить в Android. Для перехода с 0.1.0 или 0.2.0 установите этот APK вручную поверх Шторки X.",
-  "apkUrl": "https://github.com/ANevazhno/notification-panel/releases/download/x-v0.3.0/ShtorkaX-0.3.0.apk",
-  "sha256": "03af25b995d3d04973a6da8d334f5f2ba5223894626733d7c610960d390ec65f"
+  "versionName": "0.8.1",
+  "versionCode": 9,
+  "notes": "Шторка X для планшетов. Быстрые подключения Tailscale, Happ и INCY, календарь и задачи, раздел «Мои ИИ», встроенные панели Hermes и DeepSeek Harness, вход по QR-коду или ссылке и повторное подключение. После обновления откройте «Мои ИИ» → «Настроить мини-ПК» и один раз введите IPv4 своего мини-ПК в Tailscale. Используйте панели HTTP только в своей доверенной сети VPN. Настройка адреса хранится на устройстве. Камера нужна только для сканирования QR.",
+  "apkUrl": "https://github.com/ANevazhno/notification-panel/releases/download/x-v0.8.1/ShtorkaX-0.8.1.apk",
+  "sha256": "f7485d951942b0627a7a6d67d40073399f75a65c8d5d6122849419c6dd73e74d"
 }
