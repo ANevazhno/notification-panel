@@ -1,0 +1,79 @@
+name: Publish tablet OTA (Шторка X)
+on:
+  push:
+    branches: ['ota/x-v*']
+permissions:
+  contents: read
+concurrency:
+  group: android-ota-x
+  cancel-in-progress: false
+jobs:
+  tablet:
+    if: github.repository == 'ANevazhno/notification-panel' && !github.event.deleted
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Validate X input only, using the verifier on main
+        shell: bash
+        run: |
+          set -euo pipefail
+          tag=${GITHUB_REF_NAME#ota/}
+          [[ "$tag" =~ ^x-v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          apk=".ota/ShtorkaX-${tag#x-v}.apk"
+          target=$(git rev-parse HEAD^)
+          git fetch --no-tags origin refs/heads/main
+          git merge-base --is-ancestor "$target" FETCH_HEAD
+          [[ $(git diff --name-only --no-renames "$target" HEAD) == "${apk}"$'\n''.ota/latest.json' ]]
+          [[ -f "$apk" && ! -L "$apk" && -f .ota/latest.json && ! -L .ota/latest.json ]]
+          BUILD_TOOLS=$(for dir in "$ANDROID_HOME"/build-tools/*; do
+            if [[ -f "$dir/lib/apksigner.jar" && -x "$dir/aapt2" ]]; then printf '%s\n' "$dir"; fi
+          done | sort -V | tail -1)
+          [[ -n "$BUILD_TOOLS" ]]
+          export BUILD_TOOLS
+          python3 outputs/ShtorkaX/ota.py "$apk" .ota/latest.json --check --tag "$tag"
+          jq -r .notes .ota/latest.json > "$RUNNER_TEMP/notes-x.md"
+          printf 'TAG=%s\nAPK=%s\nTARGET=%s\n' "$tag" "$apk" "$target" >> "$GITHUB_ENV"
+      - name: Publish prerelease, verify both assets, then advance only the X feed
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          channel=refs/heads/ota-x-channel
+          parent=()
+          ref=$(git ls-remote --heads origin "$channel")
+          if [[ -n "$ref" ]]; then
+            git fetch --no-tags --depth=1 origin "$channel"
+            prior=$(git rev-parse FETCH_HEAD)
+            [[ $(git ls-tree --name-only "$prior") == latest.json ]]
+            current=$(git show "$prior:latest.json" | jq -er 'select(.packageName=="local.shtorkax") | .versionCode | numbers')
+            jq -e --argjson old "$current" '.versionCode > $old' .ota/latest.json
+            parent=(-p "$prior")
+          fi
+          repo=$GITHUB_REPOSITORY
+          # Allow a retry after publication only if the existing prerelease and bytes match.
+          if ! gh release view "$TAG" --repo "$repo" >/dev/null 2>&1; then
+            gh release create "$TAG" "$APK" .ota/latest.json --repo "$repo" --target "$TARGET" \
+              --title "Шторка X ${TAG#x-v}" --notes-file "$RUNNER_TEMP/notes-x.md" --prerelease --latest=false --draft
+          fi
+          info=$(gh release view "$TAG" --repo "$repo" --json isDraft,isPrerelease,targetCommitish --jq '{draft:.isDraft,prerelease:.isPrerelease,target_commitish:.targetCommitish}')
+          jq -e --arg target "$TARGET" '.prerelease and .target_commitish==$target' <<< "$info"
+          if jq -e '.draft' <<< "$info" >/dev/null; then
+            gh release edit "$TAG" --repo "$repo" --draft=false --prerelease --latest=false
+          fi
+          gh api "repos/$repo/releases/tags/$TAG" | jq -e '.prerelease and (.draft|not)'
+          for f in "$APK" .ota/latest.json; do
+            curl --proto '=https' --proto-redir '=https' --retry 5 --retry-all-errors -fsSL \
+              "https://github.com/$repo/releases/download/$TAG/${f##*/}" -o "$RUNNER_TEMP/check-x"
+            cmp "$f" "$RUNNER_TEMP/check-x"
+          done
+          # Manifest-only branch, without APK blobs or the temporary commit in its history.
+          tree=$(printf '100644 blob %s\tlatest.json\n' "$(git hash-object -w .ota/latest.json)" | git mktree)
+          head=$(git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' commit-tree "$tree" "${parent[@]}" -m "Tablet update $TAG")
+          git -c credential.helper= -c 'credential.helper=!gh auth git-credential' push origin "$head:$channel"
