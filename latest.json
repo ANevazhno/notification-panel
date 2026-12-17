@@ -1,0 +1,8 @@
+{
+  "packageName": "local.shtorkax",
+  "versionName": "0.3.0",
+  "versionCode": 3,
+  "notes": "Шторка X получила отдельный раздел «Настройки → Обновления». Проверка и загрузка запускаются только по кнопке. Установку нужно подтвердить в Android. Для перехода с 0.1.0 или 0.2.0 установите этот APK вручную поверх Шторки X.",
+  "apkUrl": "https://github.com/ANevazhno/notification-panel/releases/download/x-v0.3.0/ShtorkaX-0.3.0.apk",
+  "sha256": "03af25b995d3d04973a6da8d334f5f2ba5223894626733d7c610960d390ec65f"
+}
