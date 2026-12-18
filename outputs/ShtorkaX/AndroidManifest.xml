@@ -1,4 +1,4 @@
-<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="local.shtorkax" android:versionCode="11" android:versionName="0.8.3">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="local.shtorkax" android:versionCode="17" android:versionName="0.8.9">
     <uses-sdk android:minSdkVersion="28" android:targetSdkVersion="36" />
     <!-- Wi-Fi tablets can use the panel with neither telephony nor location hardware. -->
     <uses-feature android:name="android.hardware.telephony" android:required="false" />
@@ -21,6 +21,8 @@
         <package android:name="com.happproxy"/>
         <package android:name="llc.itdev.incy"/>
         <intent><action android:name="android.net.VpnService"/></intent>
+        <intent><action android:name="android.support.customtabs.action.CustomTabsService"/></intent>
+        <intent><action android:name="android.intent.action.VIEW"/><category android:name="android.intent.category.BROWSABLE"/><data android:scheme="http"/></intent>
         <package android:name="com.openai.chatgpt"/><package android:name="com.tailscale.ipn"/><package android:name="ru.yandex.music"/><intent><action android:name="android.intent.action.SENDTO"/><data android:scheme="smsto"/></intent><intent><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent></queries>
     <application android:name="local.notificationpanel.PanelApplication" android:label="Шторка X" android:icon="@mipmap/ic_launcher" android:roundIcon="@mipmap/ic_launcher" android:theme="@style/PanelTheme" android:allowBackup="false" android:usesCleartextTraffic="true" android:supportsRtl="true">
         <activity android:name="local.notificationpanel.XPairActivity" android:exported="false" android:hardwareAccelerated="true" android:windowSoftInputMode="adjustResize" />
