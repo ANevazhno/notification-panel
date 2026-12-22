@@ -27,6 +27,7 @@ public class PanelActivity extends Activity {
     private int renderMode=-1;
     private ImageButton clearAll;
     private Button connectionNotice;
+    private HermesCard hermes;
     private final ListenerState listenerState=new ListenerState();
     private final Runnable finishRebind=()->{if(this.visible)render();};
     private boolean reconnectRequested;
@@ -59,6 +60,7 @@ public class PanelActivity extends Activity {
     private final Runnable observer=()-> { if(visible) render(); };
     private final Runnable tick=new Runnable(){ public void run(){
         if(!visible)return;
+        if(hermes!=null)hermes.update(!demo);
         if(clockLabel!=null)clockLabel.setText(android.text.format.DateFormat.format("HH:mm",new Date()).toString());
         SmsSource.sync();weather.refresh(false);SpletaSource.sync(false,null);updateWeather();if(dateLabel!=null)dateLabel.setText(new java.text.SimpleDateFormat("EEEE, d MMMM",new Locale("ru")).format(new Date()));
         handler.postDelayed(this,30000);
@@ -103,12 +105,13 @@ public class PanelActivity extends Activity {
         if(tint!=glassTint){
             glassTint=tint;groupAdapter.cache.clear();renderMode=-1;
             if(music!=null)music.setBackground(PanelGlass.card(glassTint,dp(16),dp(1)));
+            if(hermes!=null)hermes.setBackground(PanelGlass.card(glassTint,dp(16),dp(1)));
         }
         backdrop.setAppearance(compact,glassTint,PanelGlass.savedTransparency(prefs,glassTint));
     }
     @Override public void onConfigurationChanged(android.content.res.Configuration config){super.onConfigurationChanged(config);applyPlacement(config);}
     @Override public void onResume(){super.onResume();applyPlacement(getResources().getConfiguration());visible=true;readingOrder.clear();reloadCategories();NotificationBridge.watch(observer);SpletaSource.sync(true,null);render();music.start();weather.resume();handler.post(tick);if(prefs.getBoolean("edge_pending",false)&&Settings.canDrawOverlays(this))handler.post(this::enableEdge);}
-    @Override public void onPause(){visible=false;if(music!=null)music.stop();weather.pause();updateWeather();NotificationBridge.unwatch(observer);handler.removeCallbacks(tick);handler.removeCallbacks(expireMissing);handler.removeCallbacks(refreshAfterSwipe);handler.removeCallbacks(finishRebind);super.onPause();}
+    @Override public void onPause(){visible=false;if(hermes!=null)hermes.update(false);if(music!=null)music.stop();weather.pause();updateWeather();NotificationBridge.unwatch(observer);handler.removeCallbacks(tick);handler.removeCallbacks(expireMissing);handler.removeCallbacks(refreshAfterSwipe);handler.removeCallbacks(finishRebind);super.onPause();}
     @Override public void onRequestPermissionsResult(int code,String[] permissions,int[] results){super.onRequestPermissionsResult(code,permissions,results);if(code==735&&results.length>0&&results[0]==0)startForegroundService(new Intent(this,SpletaPushService.class));if(code==421){prefs.edit().putBoolean("edge_pending",false).apply();if(results.length>0&&results[0]==android.content.pm.PackageManager.PERMISSION_GRANTED)enableEdge();else toast("Боковая панель не включена: нужно разрешить служебное уведомление.");}if(code==420)weather.permissionResult(results.length>0&&results[0]==android.content.pm.PackageManager.PERMISSION_GRANTED);}
     private boolean unlocked(){KeyguardManager k=getSystemService(KeyguardManager.class);return k!=null&&!k.isDeviceLocked();}
     private int dp(float n){return (int)(n*getResources().getDisplayMetrics().density+.5f);}
@@ -203,6 +206,10 @@ public class PanelActivity extends Activity {
         clearAll.setVisibility(View.INVISIBLE);placeTool(tools,clearAll);
         top.addView(tools,new LinearLayout.LayoutParams(dp(48),-2));
         root.addView(top);gap(root,10);
+        hermes=new HermesCard(this,button("Обновить",()->hermes.request()));
+        hermes.setBackground(PanelGlass.card(glassTint,dp(16),dp(1)));
+        LinearLayout.LayoutParams hermesLp=new LinearLayout.LayoutParams(-1,-2);hermesLp.bottomMargin=dp(8);
+        root.addView(hermes,hermesLp);
         connectionNotice=button("",this::connectionDetails);
         connectionNotice.setBackground(shape(0xf2344050,15));connectionNotice.setTextColor(0xffffd6a5);
         connectionNotice.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
@@ -235,6 +242,7 @@ public class PanelActivity extends Activity {
         int mode=!unlocked()?0:demo?1:status==ListenerState.Status.NO_ACCESS?2:
                 offline&&!SpletaSource.enabled()?(waiting?5:3):4;
         boolean partial=mode==4&&offline;
+        hermes.update(visible&&mode!=0&&mode!=1);
         connectionNotice.setVisibility(partial?View.VISIBLE:View.GONE);
         if(partial){
             connectionNotice.setText(waiting?"Подключаемся к Android…":"Нет связи с Android · Восстановить");

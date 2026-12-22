@@ -462,6 +462,42 @@ public final class SettingsActivity extends Activity {
         section("");edge=toggle("Боковая кнопка",EdgePanelService.running(),on->{if(on)enableEdge();else EdgePanelService.stop(this);});
         edgeState=hint("");section("");link(Page.ROWS,rowsLabel());link(Page.SWIPE,swipeLabel());
         hint("Смахните влево свёрнутую группу или заголовок раскрытой группы. Настройка действует и на стопки приложений. Свайп по сообщению убирает только его.");
+        hermesSettings();
+    }
+    private void hermesSettings(){
+        SharedPreferences local=HermesCard.settings(this);
+        section("Гермес");
+        toggle("Показывать под часами",local.getBoolean(HermesCard.ENABLED,false),on->{
+            String address=local.getString(HermesCard.ADDRESS,"");
+            if(on&&HermesStatus.origin(address)==null){
+                redraw();
+                editHermes(local,true);
+            }else HermesCard.configure(local,on,address);
+        });
+        entry("Адрес закрытой панели",local.getString(HermesCard.ADDRESS,"").isEmpty()?"Указать":"Изменить",
+                ()->editHermes(local,local.getBoolean(HermesCard.ENABLED,false)));
+        hint("Проверка только по кнопке «Обновить». Время рядом с названием — последняя успешная проверка. Через 5 минут или при ошибке данные помечаются как устаревшие.");
+    }
+
+    private void editHermes(SharedPreferences local,boolean enable){
+        EditText address=new EditText(this);
+        address.setInputType(android.text.InputType.TYPE_CLASS_TEXT|android.text.InputType.TYPE_TEXT_VARIATION_URI
+                |android.text.InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
+        address.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO);
+        address.setImeOptions(android.view.inputmethod.EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING);
+        address.setSingleLine(true);address.setSaveEnabled(false);address.setHint("https://");
+        address.setText(local.getString(HermesCard.ADDRESS,""));address.setSelection(address.length());
+        PanelDialog dialog=new PanelDialog.Builder(this).setTitle("Адрес панели Гермеса")
+                .setMessage("Введите HTTPS-адрес своей закрытой панели без пути, логина и параметров. Адрес хранится на этом устройстве.")
+                .setView(address).setNegativeButton("Отмена",null).setNeutralButton("Забыть",(d,w)->{
+                    HermesCard.configure(local,false,"");redraw();
+                }).setPositiveButton("Сохранить",null).show();
+        dialog.getButton(DialogInterface.BUTTON_POSITIVE).setOnClickListener(v->{
+            String base=HermesStatus.origin(address.getText().toString());
+            if(base==null){address.setError("Нужен адрес вида https://имя-сервера без пути");return;}
+            HermesCard.configure(local,enable,base);
+            dialog.dismiss();redraw();
+        });
     }
     private void appearancePage(){
         int tint=tint(),level=transparency();
