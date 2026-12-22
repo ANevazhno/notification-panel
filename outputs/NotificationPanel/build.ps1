@@ -10,6 +10,8 @@ $JdkHome=(Resolve-Path -LiteralPath $JdkHome).Path
 $AndroidJar=(Resolve-Path -LiteralPath $AndroidJar).Path
 $BuildTools=(Resolve-Path -LiteralPath $BuildTools).Path
 $project=$PSScriptRoot
+$qr=(Resolve-Path -LiteralPath $env:ZXING_JAR).Path
+if((Get-FileHash -LiteralPath $qr -Algorithm SHA256).Hash -ne '8d8064c1636fdaef7189dd9055c7d59950a8940a12f2293956446ec3c109fd82'){throw 'Unexpected ZXing Core digest'}
 New-Item -ItemType Directory -Force -Path $WorkDir | Out-Null
 $WorkDir=(Resolve-Path -LiteralPath $WorkDir).Path
 $classes=Join-Path $WorkDir 'classes'
@@ -29,10 +31,10 @@ $compiled=Join-Path $WorkDir 'resources.zip'
 $unsigned=Join-Path $WorkDir 'unsigned.apk'
 $aligned=Join-Path $WorkDir 'aligned.apk'
 Run $aapt @('compile','--dir',(Join-Path $project 'res'),'-o',$compiled)
-Run $aapt @('link','-I',$AndroidJar,'--manifest',(Join-Path $project 'AndroidManifest.xml'),'--java',$gen,'-o',$unsigned,$compiled)
+Run $aapt @('link','-I',$AndroidJar,'--manifest',(Join-Path $project 'AndroidManifest.xml'),'-A',(Join-Path $project 'assets'),'--java',$gen,'-o',$unsigned,$compiled)
 $sources=@(Get-ChildItem (Join-Path $project 'src'),$gen -Filter '*.java' -Recurse | ForEach-Object {$_.FullName})
 $argfile=Join-Path $WorkDir 'javac.args'
-$argsLines=@('-encoding','UTF-8','-source','8','-target','8','-classpath',('"'+$AndroidJar.Replace('\','/')+'"'),'-d',('"'+$classes.Replace('\','/')+'"'))
+$argsLines=@('-encoding','UTF-8','-source','8','-target','8','-classpath',('"'+("$AndroidJar;$qr").Replace('\','/')+'"'),'-d',('"'+$classes.Replace('\','/')+'"'))
 $argsLines+=@($sources|ForEach-Object {'"'+$_.Replace('\','/')+'"'})
 [IO.File]::WriteAllLines($argfile,$argsLines,[Text.UTF8Encoding]::new($false))
 Run $javac @('@'+$argfile)
@@ -40,10 +42,10 @@ Run $javac @('-encoding','UTF-8','-d',$tests,(Join-Path $project 'src\local\noti
 Run $java @('-cp',$tests,'GroupingTest')
 Run $javac @('-encoding','UTF-8','-d',$tests,(Join-Path $project 'src\local\notificationpanel\CategoryModel.java'),(Join-Path $project 'tests\CategoryModelTest.java'))
 Run $java @('-cp',$tests,'local.notificationpanel.CategoryModelTest')
-$glassTestClasspath="$tests;$classes;$AndroidJar"
+$glassTestClasspath="$tests;$classes;$AndroidJar;$qr"
 Run $javac @('-encoding','UTF-8','-classpath',$glassTestClasspath,'-d',$tests,(Join-Path $project 'tests\PanelGlassTest.java'))
 Run $java @('-cp',$glassTestClasspath,'local.notificationpanel.PanelGlassTest')
-foreach($test in @('CategoryPreviewTest','NotificationReportTest','CompactRowPolicyTest','ListenerStateTest','PendingSwipeTest','SwipeBatchTest','WeatherStateTest')){
+foreach($test in @('CategoryPreviewTest','NotificationReportTest','CompactRowPolicyTest','ListenerStateTest','PendingSwipeTest','SwipeBatchTest','WeatherStateTest','HermesQrTest')){
     Run $javac @('-encoding','UTF-8','-classpath',$glassTestClasspath,'-d',$tests,(Join-Path $project "tests\$test.java"))
     Run $java @('-cp',$glassTestClasspath,"local.notificationpanel.$test")
 }
@@ -57,7 +59,7 @@ Run $javac @('-encoding','UTF-8','-d',$tests,(Join-Path $project 'src\local\noti
 Run $java @("-Djava.io.tmpdir=$WorkDir",'-cp',$tests,'UpdateCoreTest')
 $classJar=Join-Path $WorkDir 'classes.jar'
 Run $jar @("-J-Djava.io.tmpdir=$WorkDir",'cf',$classJar,'-C',$classes,'.')
-Run $java @('-cp',(Join-Path $BuildTools 'lib\d8.jar'),'com.android.tools.r8.D8','--lib',$AndroidJar,'--min-api','28','--output',$dex,$classJar)
+Run $java @('-cp',(Join-Path $BuildTools 'lib\d8.jar'),'com.android.tools.r8.D8','--lib',$AndroidJar,'--min-api','28','--output',$dex,$classJar,$qr)
 Run $jar @("-J-Djava.io.tmpdir=$WorkDir",'uf',$unsigned,'-C',$dex,'classes.dex')
 Run (Join-Path $BuildTools 'zipalign.exe') @('-f','4',$unsigned,$aligned)
 if(!(Test-Path -LiteralPath $KeyStore)){

@@ -474,24 +474,60 @@ public final class SettingsActivity extends Activity {
                 editHermes(local,true);
             }else HermesCard.configure(local,on,address);
         });
+        action("Сканировать QR-код",ACCENT,this::scanHermes);
         entry("Адрес закрытой панели",local.getString(HermesCard.ADDRESS,"").isEmpty()?"Указать":"Изменить",
                 ()->editHermes(local,local.getBoolean(HermesCard.ENABLED,false)));
         hint("Проверка только по кнопке «Обновить». Время рядом с названием — последняя успешная проверка. Через 5 минут или при ошибке данные помечаются как устаревшие.");
     }
 
     private void editHermes(SharedPreferences local,boolean enable){
+        editHermes(local,enable,null);
+    }
+
+    private static final int SCAN_HERMES=804;
+    private void scanHermes(){
+        startActivityForResult(new Intent(this,HermesQrActivity.class),SCAN_HERMES);
+    }
+
+    @Override protected void onActivityResult(int request,int result,Intent data){
+        super.onActivityResult(request,result,data);
+        if(request!=SCAN_HERMES||result!=RESULT_OK||data==null)return;
+        String origin=HermesStatus.origin(data.getStringExtra(HermesQrActivity.ORIGIN));
+        if(origin!=null)editHermes(HermesCard.settings(this),true,origin);
+    }
+
+    private void editHermes(SharedPreferences local,boolean enable,String scanned){
         EditText address=new EditText(this);
         address.setInputType(android.text.InputType.TYPE_CLASS_TEXT|android.text.InputType.TYPE_TEXT_VARIATION_URI
                 |android.text.InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
         address.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO);
         address.setImeOptions(android.view.inputmethod.EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING);
         address.setSingleLine(true);address.setSaveEnabled(false);address.setHint("https://");
-        address.setText(local.getString(HermesCard.ADDRESS,""));address.setSelection(address.length());
-        PanelDialog dialog=new PanelDialog.Builder(this).setTitle("Адрес панели Гермеса")
-                .setMessage("Введите HTTPS-адрес своей закрытой панели без пути, логина и параметров. Адрес хранится на этом устройстве.")
-                .setView(address).setNegativeButton("Отмена",null).setNeutralButton("Забыть",(d,w)->{
-                    HermesCard.configure(local,false,"");redraw();
-                }).setPositiveButton("Сохранить",null).show();
+        address.setText(scanned==null?local.getString(HermesCard.ADDRESS,""):scanned);
+        address.setSelection(scanned==null?address.length():0);
+        LinearLayout form=new LinearLayout(this);
+        form.setOrientation(LinearLayout.VERTICAL);
+        Button scan=new Button(this);
+        scan.setText(scanned==null?"Сканировать QR-код":"Сканировать ещё раз");
+        form.addView(scan,new LinearLayout.LayoutParams(-1,-2));
+        LinearLayout.LayoutParams field=new LinearLayout.LayoutParams(-1,-2);
+        field.topMargin=dp(10);
+        form.addView(address,field);
+        if(scanned!=null){
+            address.setSingleLine(false);
+            address.setMaxLines(5);
+            address.setHorizontallyScrolling(false);
+            scan.setFocusableInTouchMode(true);
+            scan.requestFocus();
+        }
+        PanelDialog.Builder builder=new PanelDialog.Builder(this).setTitle("Адрес панели Гермеса")
+                .setMessage(scanned==null?"Отсканируйте QR-код или введите HTTPS-адрес панели без пути и параметров."
+                        :"Сверьте адрес со своей панелью. «Сохранить» включит карточку под часами. Для проверки связи нажмите «Обновить» в Шторке.")
+                .setView(form).setNegativeButton("Отмена",null);
+        if(scanned==null&&!local.getString(HermesCard.ADDRESS,"").isEmpty())
+            builder.setNeutralButton("Забыть",(d,w)->{HermesCard.configure(local,false,"");redraw();});
+        PanelDialog dialog=builder.setPositiveButton("Сохранить",null).show();
+        scan.setOnClickListener(v->{dialog.dismiss();scanHermes();});
         dialog.getButton(DialogInterface.BUTTON_POSITIVE).setOnClickListener(v->{
             String base=HermesStatus.origin(address.getText().toString());
             if(base==null){address.setError("Нужен адрес вида https://имя-сервера без пути");return;}

@@ -1,5 +1,6 @@
 """Build a local unsigned test APK or run the portable JVM checks. No downloads."""
 import argparse
+import hashlib
 import os
 from pathlib import Path
 import shutil
@@ -25,7 +26,14 @@ def main():
                         help="portable subset with an older platform, no APK")
     parser.add_argument("--json", type=Path, default=os.getenv("JSON_JAR"),
                         help="existing JVM org.json jar for HermesStatusTest")
+    parser.add_argument("--zxing", type=Path, default=os.getenv("ZXING_JAR"),
+                        help="local ZXing Core 3.5.3 jar")
     opts = parser.parse_args()
+    if not opts.zxing or not opts.zxing.is_file():
+        parser.error("Set ZXING_JAR to the local core-3.5.3.jar")
+    qr = opts.zxing.resolve()
+    if hashlib.sha256(qr.read_bytes()).hexdigest() != "8d8064c1636fdaef7189dd9055c7d59950a8940a12f2293956446ec3c109fd82":
+        parser.error("Unexpected ZXing Core digest")
     sdk = opts.sdk.resolve()
     api = opts.jvm_only.resolve() if opts.jvm_only else sdk / "platforms/android-36/android.jar"
     tools = sdk / "build-tools/36.0.0"
@@ -60,8 +68,8 @@ def main():
     if not opts.jvm_only:
         run(aapt, "compile", "--dir", "res", "-o", resources)
         run(aapt, "link", "-I", api, "--manifest", "AndroidManifest.xml",
-            "--java", gen, "-o", package, resources)
-        run(*javac, "-classpath", api, "-d", classes, *sorted(SRC.rglob("*.java")),
+            "-A", "assets", "--java", gen, "-o", package, resources)
+        run(*javac, "-classpath", os.pathsep.join(map(str, (api, qr))), "-d", classes, *sorted(SRC.rglob("*.java")),
             *sorted(gen.rglob("*.java")))
 
     files = sorted(TESTS.glob("*Test.java"))
@@ -69,7 +77,7 @@ def main():
         # Both need Android notification methods absent from platform 29.
         files = [p for p in files if p.stem not in ("CategoryPreviewTest", "NotificationReportTest")]
         print("Portable subset, skipping CategoryPreviewTest and NotificationReportTest", flush=True)
-    cp = os.pathsep.join(map(str, (tests, classes, api)))
+    cp = os.pathsep.join(map(str, (tests, classes, api, qr)))
     run(*javac, "-classpath", cp, "-sourcepath", SRC, "-d", tests, *files)
     for path in files:
         runtime = cp
@@ -87,7 +95,7 @@ def main():
     jar = out / "classes.jar"
     run("jar", "cf", jar, "-C", classes, ".")
     run("java", "-cp", d8, "com.android.tools.r8.D8", "--lib", api, "--min-api", "28",
-        "--output", dex, jar)
+        "--output", dex, jar, qr)
     with zipfile.ZipFile(package, "a") as apk:
         apk.write(dex / "classes.dex", "classes.dex", compress_type=zipfile.ZIP_DEFLATED)
     unsigned = out / "Hermes-test-unsigned.apk"
