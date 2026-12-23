@@ -45,7 +45,7 @@ Run $java @('-cp',$tests,'local.notificationpanel.CategoryModelTest')
 $glassTestClasspath="$tests;$classes;$AndroidJar;$qr"
 Run $javac @('-encoding','UTF-8','-classpath',$glassTestClasspath,'-d',$tests,(Join-Path $project 'tests\PanelGlassTest.java'))
 Run $java @('-cp',$glassTestClasspath,'local.notificationpanel.PanelGlassTest')
-foreach($test in @('CategoryPreviewTest','NotificationReportTest','CompactRowPolicyTest','ListenerStateTest','PendingSwipeTest','SwipeBatchTest','WeatherStateTest','HermesQrTest')){
+foreach($test in @('CategoryPreviewTest','NotificationReportTest','CompactRowPolicyTest','ListenerStateTest','PendingSwipeTest','SwipeBatchTest','WeatherStateTest','HermesQrTest','HermesWorkTest')){
     Run $javac @('-encoding','UTF-8','-classpath',$glassTestClasspath,'-d',$tests,(Join-Path $project "tests\$test.java"))
     Run $java @('-cp',$glassTestClasspath,"local.notificationpanel.$test")
 }

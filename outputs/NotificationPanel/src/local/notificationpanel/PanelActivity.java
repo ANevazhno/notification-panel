@@ -27,6 +27,8 @@ public class PanelActivity extends Activity {
     private int renderMode=-1;
     private ImageButton clearAll;
     private Button connectionNotice;
+    private Button workButton;
+    private final HermesWork work=new HermesWork();
     private HermesCard hermes;
     private final ListenerState listenerState=new ListenerState();
     private final Runnable finishRebind=()->{if(this.visible)render();};
@@ -171,6 +173,15 @@ public class PanelActivity extends Activity {
                 new android.graphics.drawable.InsetDrawable(shape(Color.WHITE,16),dp(9))));
         parent.addView(tool,new LinearLayout.LayoutParams(dp(48),dp(48)));
     }
+    private void openWork(){
+        HermesWork.Result result=work.open(visible&&!isFinishing()&&!isDestroyed(),unlocked(),
+                this instanceof OverlayPanelActivity,SystemClock.elapsedRealtime(),
+                url->startActivity(new Intent(Intent.ACTION_VIEW,android.net.Uri.parse(url))
+                        .addCategory(Intent.CATEGORY_BROWSABLE)));
+        if(result==HermesWork.Result.CLOSE_OVERLAY)finish();
+        if(result==HermesWork.Result.UNAVAILABLE)
+            toast("Не удалось открыть Гермеса. Выберите браузер по умолчанию в настройках Android.");
+    }
     private void render(){
         if(scroll==null){
         int panelDp=getResources().getConfiguration().screenWidthDp;
@@ -206,6 +217,10 @@ public class PanelActivity extends Activity {
         clearAll.setVisibility(View.INVISIBLE);placeTool(tools,clearAll);
         top.addView(tools,new LinearLayout.LayoutParams(dp(48),-2));
         root.addView(top);gap(root,10);
+        workButton=button("Гермес · Поручение",this::openWork);
+        workButton.setContentDescription("Гермес · Поручение, открыть в браузере");
+        LinearLayout.LayoutParams workLp=new LinearLayout.LayoutParams(-1,-2);workLp.bottomMargin=dp(8);
+        root.addView(workButton,workLp);
         hermes=new HermesCard(this,button("Обновить",()->hermes.request()));
         hermes.setBackground(PanelGlass.card(glassTint,dp(16),dp(1)));
         LinearLayout.LayoutParams hermesLp=new LinearLayout.LayoutParams(-1,-2);hermesLp.bottomMargin=dp(8);
@@ -242,6 +257,7 @@ public class PanelActivity extends Activity {
         int mode=!unlocked()?0:demo?1:status==ListenerState.Status.NO_ACCESS?2:
                 offline&&!SpletaSource.enabled()?(waiting?5:3):4;
         boolean partial=mode==4&&offline;
+        workButton.setVisibility(mode==0?View.GONE:View.VISIBLE);
         hermes.update(visible&&mode!=0&&mode!=1);
         connectionNotice.setVisibility(partial?View.VISIBLE:View.GONE);
         if(partial){
