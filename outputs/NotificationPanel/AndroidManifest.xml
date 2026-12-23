@@ -1,5 +1,5 @@
-<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="local.notificationpanel" android:versionCode="67" android:versionName="0.11.41">
-    <!-- Binary OTA 67: Shtorka X on the existing phone application ID. This public tree records the version only. The integrated source is maintained separately. -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="local.notificationpanel" android:versionCode="68" android:versionName="0.11.42">
+    <!-- Binary OTA 68: Shtorka X on the existing phone application ID. This public tree records the version only. The integrated source is maintained separately. -->
     <uses-sdk android:minSdkVersion="28" android:targetSdkVersion="36" />
     <uses-feature android:name="android.hardware.camera" android:required="false" />
     <uses-feature android:name="android.hardware.camera.autofocus" android:required="false" />
